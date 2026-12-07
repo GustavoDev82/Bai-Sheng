@@ -1,3 +1,4 @@
+
 name: Build Bai Sheng APK
 
 on:
@@ -11,6 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,12 +30,15 @@ jobs:
           gradle-version: "8.9"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
       - name: Install SDK packages
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Run domain tests
         run: gradle --no-daemon :core:domain:test
@@ -48,3 +53,4 @@ jobs:
           path: app/build/outputs/apk/debug/Bai-Sheng.apk
           if-no-files-found: error
           retention-days: 14
+          
