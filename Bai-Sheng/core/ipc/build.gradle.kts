@@ -1,0 +1,10 @@
+plugins {
+    id("com.android.library")
+}
+
+android {
+    namespace = "com.grx.exclusive.ipc"
+    compileSdk = 35
+    defaultConfig { minSdk = 30 }
+    buildFeatures { aidl = true }
+}

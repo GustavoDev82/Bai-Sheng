@@ -1,0 +1,2 @@
+-keep class com.grx.exclusive.shizuku.ResolutionUserService { *; }
+-keep class com.grx.exclusive.ipc.IResolutionService$Stub { *; }
