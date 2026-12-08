@@ -4,17 +4,20 @@ name: Build Bai Sheng APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -32,7 +35,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: ''
+          packages: ""
 
       - name: Install SDK packages
         run: |
@@ -50,7 +53,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Bai-Sheng-APK
-          path: app/build/outputs/apk/debug/Bai-Sheng.apk
+          path: app/build/outputs/apk/bai-sheng/Bai-Sheng.apk
           if-no-files-found: error
           retention-days: 14
           
