@@ -6,3 +6,20 @@ local.properties
 .DS_Store
 .externalNativeBuild/
 .cxx/
+
+# Backups de scripts
+*.bak.*
+*.bak
+
+# Scripts auxiliares de setup
+setup_sensitivity.sh
+finalize_sensitivity.sh
+patch_mainactivity.sh
+fix_native_bridge.sh
+patch_html.sh
+verify.sh
+push.sh
+download-apk.sh
+
+# Ponte antiga (substituída pela NativeBridge)
+app/src/main/java/com/grx/exclusive/SensitivityJsBridge.kt
