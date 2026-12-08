@@ -15,6 +15,7 @@ import com.grx.exclusive.ipc.IInputInjector
 import com.grx.exclusive.shizuku.ShizukuBridge
 import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 class SensitivityOverlayController(
     private val context: Context
@@ -23,18 +24,28 @@ class SensitivityOverlayController(
     private var captureView: View? = null
     private val inputInjector: IInputInjector? get() = ShizukuBridge.getInputInjector()
 
-    // Configurações base do usuário
     var sensitivityX: Float = 1.4f
     var sensitivityY: Float = 1.7f
 
-    // Calibração de Emulador
+    // Configurações Avançadas de Emulador
     private val HEAVY_Y_FACTOR = 0.55f 
     private val ANGLE_LOCK_THRESHOLD = 8f 
+    private val FLICK_SPEED_THRESHOLD = 45f // Velocidade para ativar aceleração
+    private val ACCELERATION_MULTIPLIER = 1.35f // Ganho de velocidade no "flick"
+    private val SMOOTHING_FACTOR = 0.35f // Fator de suavização (0 = máximo delay, 1 = sem suavização)
 
-    // Variáveis de compensação Universal
+    // Cache de resolução (Resolve o delay do ACTION_DOWN)
     private var compensationX = 1.0f
     private var compensationY = 1.0f
+    private var logicalWidth = 0f
+    private var logicalHeight = 0f
+    private var scaleX = 1f
+    private var scaleY = 1f
 
+    // Controle Multi-Touch
+    private var activePointerId = -1
+
+    // Variáveis de Movimento
     private var lastLogX = 0f
     private var lastLogY = 0f
     private var virtualX = 0f
@@ -50,6 +61,12 @@ class SensitivityOverlayController(
         if (inputInjector == null) return false
 
         val logicalMetrics = context.resources.displayMetrics
+        logicalWidth = logicalMetrics.widthPixels.toFloat()
+        logicalHeight = logicalMetrics.heightPixels.toFloat()
+
+        // Atualiza a resolução em segundo plano ANTES de iniciar (Zero Delay no Toque)
+        updateResolutionCache()
+
         val params = WindowManager.LayoutParams(
             logicalMetrics.widthPixels / 2,
             logicalMetrics.heightPixels,
@@ -62,6 +79,7 @@ class SensitivityOverlayController(
 
         captureView = View(context).apply {
             setOnTouchListener { _, event ->
+                // Envia para a thread dedicada IMEDIATAMENTE, sem travar a UI
                 injectionHandler.post { handleTouchEvent(event) }
                 true
             }
@@ -76,11 +94,41 @@ class SensitivityOverlayController(
         }
     }
 
+    private fun updateResolutionCache() {
+        injectionHandler.post {
+            try {
+                val output = ShizukuBridge.execute("shell", "wm size")
+                val physicalRegex = Regex("Physical size: (\\d+)x(\\d+)")
+                val match = physicalRegex.find(output)
+                
+                if (match != null) {
+                    val nativeW = match.groupValues[1].toFloat()
+                    val nativeH = match.groupValues[2].toFloat()
+                    
+                    val realMetrics = DisplayMetrics().also {
+                        @Suppress("DEPRECATION")
+                        windowManager.defaultDisplay.getRealMetrics(it)
+                    }
+
+                    scaleX = if (realMetrics.widthPixels > 0) logicalWidth / realMetrics.widthPixels else 1f
+                    scaleY = if (realMetrics.heightPixels > 0) logicalHeight / realMetrics.heightPixels else 1f
+
+                    val baseRatioX = nativeW / logicalWidth
+                    val baseRatioY = nativeH / logicalHeight
+
+                    compensationX = baseRatioX.toDouble().pow(0.95).toFloat().coerceIn(0.5f, 2.5f)
+                    compensationY = baseRatioY.toDouble().pow(0.90).toFloat().coerceIn(0.5f, 2.5f)
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     fun disable() {
         captureView?.let {
             try { windowManager.removeView(it) } catch (_: Exception) {}
             captureView = null
         }
+        activePointerId = -1
     }
 
     fun updateSensitivity(x: Float, y: Float) {
@@ -88,112 +136,99 @@ class SensitivityOverlayController(
         sensitivityY = y.coerceAtLeast(0.1f)
     }
 
-    private fun calculateUniversalCompensation() {
-        try {
-            val output = ShizukuBridge.execute("shell", "wm size")
-            val physicalRegex = Regex("Physical size: (\\d+)x(\\d+)")
-            val match = physicalRegex.find(output)
-            
-            if (match != null) {
-                val nativeW = match.groupValues[1].toFloat()
-                val nativeH = match.groupValues[2].toFloat()
-                
-                val logicalW = context.resources.displayMetrics.widthPixels.toFloat()
-                val logicalH = context.resources.displayMetrics.heightPixels.toFloat()
-
-                if (logicalW > 0 && logicalH > 0) {
-                    // 🚀 MATEMÁTICA UNIVERSAL
-                    // Fator base (se a tela for 1080p e o jogo 720p, o fator é 1.5)
-                    val baseRatioX = nativeW / logicalW
-                    val baseRatioY = nativeH / logicalH
-
-                    // Aplica curva de suavização para não bugar em resoluções extremas
-                    // e faz o "Clamp" (limita) entre 0.5x e 2.5x para total segurança.
-                    compensationX = baseRatioX.toDouble().pow(0.95).toFloat().coerceIn(0.5f, 2.5f)
-                    compensationY = baseRatioY.toDouble().pow(0.90).toFloat().coerceIn(0.5f, 2.5f)
-                }
-            }
-        } catch (e: Exception) {
-            compensationX = 1.0f
-            compensationY = 1.0f
-        }
-    }
-
     private fun handleTouchEvent(event: MotionEvent) {
         val injector = inputInjector ?: run { disable(); return }
 
-        // Recalcula a compensação sempre que tocar na tela (caso mude a resolução)
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            calculateUniversalCompensation()
-        }
-
-        val logicalMetrics = context.resources.displayMetrics
-        val logicalWidth = logicalMetrics.widthPixels
-        val logicalHeight = logicalMetrics.heightPixels
-
-        val realMetrics = DisplayMetrics().also {
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay.getRealMetrics(it)
-        }
-        
-        val scaleX = if (realMetrics.widthPixels > 0) logicalWidth.toFloat() / realMetrics.widthPixels else 1f
-        val scaleY = if (realMetrics.heightPixels > 0) logicalHeight.toFloat() / realMetrics.heightPixels else 1f
-
-        val logX = event.rawX * scaleX
-        val logY = event.rawY * scaleY
-
-        try {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // Pega o dedo principal e ignora se já tiver um ativo
+                if (activePointerId == -1) {
+                    activePointerId = event.getPointerId(0)
+                    val logX = event.rawX * scaleX
+                    val logY = event.rawY * scaleY
+                    
                     lastLogX = logX
                     lastLogY = logY
                     virtualX = logX
                     virtualY = logY
                     virtualDownTime = SystemClock.uptimeMillis()
+                    
                     injector.injectTouch(MotionEvent.ACTION_DOWN, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
                 }
+            }
 
-                MotionEvent.ACTION_MOVE -> {
-                    var deltaX = logX - lastLogX
-                    var deltaY = logY - lastLogY
-                    lastLogX = logX
-                    lastLogY = logY
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Ignora dedos extras (Multi-touch Protection)
+            }
 
-                    // ANGLE LOCK: Evita que o dedo escorregue e a mira suba sem querer
-                    if (abs(deltaX) > abs(deltaY) * 2.5f && abs(deltaY) < ANGLE_LOCK_THRESHOLD) {
-                        deltaY = 0f
-                    }
+            MotionEvent.ACTION_MOVE -> {
+                if (activePointerId == -1) return
+                val pointerIndex = event.findPointerIndex(activePointerId)
+                if (pointerIndex < 0) return
 
-                    // Aplica a matemática final
-                    val finalSensX = sensitivityX * compensationX
-                    val finalSensY = sensitivityY * compensationY * HEAVY_Y_FACTOR
+                val rawX = event.getRawX(pointerIndex)
+                val rawY = event.getRawY(pointerIndex)
+                val logX = rawX * scaleX
+                val logY = rawY * scaleY
 
-                    virtualX = (virtualX + deltaX * finalSensX).coerceIn(0f, logicalWidth.toFloat())
-                    virtualY = (virtualY + deltaY * finalSensY).coerceIn(0f, logicalHeight.toFloat())
+                var deltaX = logX - lastLogX
+                var deltaY = logY - lastLogY
+                lastLogX = logX
+                lastLogY = logY
 
-                    val atEdge = virtualX <= 1f || virtualX >= logicalWidth - 1f ||
-                                virtualY <= 1f || virtualY >= logicalHeight - 1f
+                // 1. SUAVIZAÇÃO (EMA - Exponential Moving Average)
+                // Deixa o movimento fluido, igual emulador
+                deltaX = (deltaX * SMOOTHING_FACTOR) + ((virtualX - (virtualX - deltaX)) * (1f - SMOOTHING_FACTOR))
+                deltaY = (deltaY * SMOOTHING_FACTOR) + ((virtualY - (virtualY - deltaY)) * (1f - SMOOTHING_FACTOR))
 
-                    if (atEdge) {
-                        injector.injectTouch(MotionEvent.ACTION_UP, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
-                        virtualX = logicalWidth / 2f
-                        virtualY = logicalHeight / 2f
-                        virtualDownTime = SystemClock.uptimeMillis()
-                        injector.injectTouch(MotionEvent.ACTION_DOWN, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
-                    } else {
-                        injector.injectTouch(MotionEvent.ACTION_MOVE, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
-                    }
+                // 2. ANGLE LOCK (Trava a mira na horizontal)
+                if (abs(deltaX) > abs(deltaY) * 2.5f && abs(deltaY) < ANGLE_LOCK_THRESHOLD) {
+                    deltaY = 0f
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                // 3. CURVA DE ACELERAÇÃO (Flick Mode)
+                val speed = sqrt(deltaX * deltaX + deltaY * deltaY)
+                val accelFactor = if (speed > FLICK_SPEED_THRESHOLD) ACCELERATION_MULTIPLIER else 1.0f
+
+                val finalSensX = sensitivityX * compensationX * accelFactor
+                val finalSensY = sensitivityY * compensationY * HEAVY_Y_FACTOR * accelFactor
+
+                virtualX = (virtualX + deltaX * finalSensX).coerceIn(0f, logicalWidth)
+                virtualY = (virtualY + deltaY * finalSensY).coerceIn(0f, logicalHeight)
+
+                // Reset de Borda Inteligente
+                val atEdge = virtualX <= 1f || virtualX >= logicalWidth - 1f ||
+                            virtualY <= 1f || virtualY >= logicalHeight - 1f
+
+                if (atEdge) {
+                    injector.injectTouch(MotionEvent.ACTION_UP, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
+                    virtualX = logicalWidth / 2f
+                    virtualY = logicalHeight / 2f
+                    virtualDownTime = SystemClock.uptimeMillis()
+                    injector.injectTouch(MotionEvent.ACTION_DOWN, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
+                } else {
+                    injector.injectTouch(MotionEvent.ACTION_MOVE, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                val pointerIndex = event.getActionIndex()
+                val pointerId = event.getPointerId(pointerIndex)
+                if (pointerId == activePointerId) {
+                    // Se o dedo principal saiu, libera o multi-touch
+                    activePointerId = -1
                     injector.injectTouch(MotionEvent.ACTION_UP, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
                     virtualDownTime = 0L
                 }
             }
-        } catch (e: Exception) {
-            disable()
-        } finally {
-            event.recycle()
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (activePointerId != -1) {
+                    activePointerId = -1
+                    injector.injectTouch(MotionEvent.ACTION_UP, virtualX, virtualY, virtualDownTime, SystemClock.uptimeMillis())
+                    virtualDownTime = 0L
+                }
+            }
         }
     }
 
