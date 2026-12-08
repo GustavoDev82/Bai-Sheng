@@ -3,7 +3,10 @@ package com.grx.exclusive.overlay
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -21,27 +24,33 @@ class SensitivityOverlayController(
     private val inputInjector: IInputInjector?
         get() = ShizukuBridge.getInputInjector()
 
-    var sensitivityX: Float = 1.0f
-    var sensitivityY: Float = 1.0f
+    // Padrão baseado em emuladores (X=1.4, Y=1.7)
+    var sensitivityX: Float = 1.4f
+    var sensitivityY: Float = 1.7f
 
-    private var lastRawX = 0f
-    private var lastRawY = 0f
+    // Estado do toque virtual (espaço lógico)
+    private var lastLogX = 0f
+    private var lastLogY = 0f
     private var virtualX = 0f
     private var virtualY = 0f
     private var virtualDownTime = 0L
 
-    @SuppressLint("ClickableViewAccessibility")
-    fun enable() {
-        if (captureView != null) return
-        val injector = inputInjector ?: return
+    // Thread dedicada para evitar delay na UI principal
+    private val injectionThread = HandlerThread("SensitivityInjector").apply { start() }
+    private val injectionHandler = Handler(injectionThread.looper)
 
-        val metrics = context.resources.displayMetrics
-        val screenWidth = metrics.widthPixels
-        val screenHeight = metrics.heightPixels
+    @SuppressLint("ClickableViewAccessibility")
+    fun enable(): Boolean {
+        if (captureView != null) return true
+        val injector = inputInjector ?: return false // Não ativa se o Shizuku não estiver pronto
+
+        val logicalMetrics = context.resources.displayMetrics
+        val logicalWidth = logicalMetrics.widthPixels
+        val logicalHeight = logicalMetrics.heightPixels
 
         val params = WindowManager.LayoutParams(
-            screenWidth / 2,
-            screenHeight,
+            logicalWidth / 2,
+            logicalHeight,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -53,16 +62,24 @@ class SensitivityOverlayController(
 
         captureView = View(context).apply {
             setOnTouchListener { _, event ->
-                handleTouchEvent(event, screenWidth.toFloat(), screenHeight.toFloat(), injector)
+                // Processa fora da main thread
+                injectionHandler.post { handleTouchEvent(event) }
                 true
             }
         }
-        windowManager.addView(captureView, params)
+
+        return try {
+            windowManager.addView(captureView, params)
+            true
+        } catch (e: Exception) {
+            captureView = null
+            false
+        }
     }
 
     fun disable() {
         captureView?.let {
-            windowManager.removeView(it)
+            try { windowManager.removeView(it) } catch (_: Exception) {}
             captureView = null
         }
     }
@@ -72,81 +89,112 @@ class SensitivityOverlayController(
         sensitivityY = y.coerceAtLeast(0.1f)
     }
 
-    private fun handleTouchEvent(
-        event: MotionEvent,
-        maxW: Float,
-        maxH: Float,
-        injector: IInputInjector
-    ) {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                lastRawX = event.rawX
-                lastRawY = event.rawY
-                virtualX = event.rawX
-                virtualY = event.rawY
-                virtualDownTime = SystemClock.uptimeMillis()
-                injector.injectTouch(
-                    MotionEvent.ACTION_DOWN,
-                    virtualX, virtualY,
-                    virtualDownTime,
-                    SystemClock.uptimeMillis()
-                )
-            }
+    private fun handleTouchEvent(event: MotionEvent) {
+        // Fail-Safe: Se o Shizuku cair no meio do uso, desativa o overlay e libera a tela
+        val injector = inputInjector ?: run {
+            disable() 
+            return
+        }
 
-            MotionEvent.ACTION_MOVE -> {
-                val deltaX = event.rawX - lastRawX
-                val deltaY = event.rawY - lastRawY
-                lastRawX = event.rawX
-                lastRawY = event.rawY
+        val logicalMetrics = context.resources.displayMetrics
+        val logicalWidth = logicalMetrics.widthPixels
+        val logicalHeight = logicalMetrics.heightPixels
 
-                virtualX = (virtualX + deltaX * sensitivityX).coerceIn(0f, maxW)
-                virtualY = (virtualY + deltaY * sensitivityY).coerceIn(0f, maxH)
+        // Obtém a resolução real (física) para calcular a escala
+        val realMetrics = DisplayMetrics().also {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(it)
+        }
+        
+        // Evita divisão por zero caso o sistema demore a retornar as métricas
+        val scaleX = if (realMetrics.widthPixels > 0) logicalWidth.toFloat() / realMetrics.widthPixels else 1f
+        val scaleY = if (realMetrics.heightPixels > 0) logicalHeight.toFloat() / realMetrics.heightPixels else 1f
 
-                val chegouNaBorda =
-                    virtualX <= 1f || virtualX >= maxW - 1f ||
-                            virtualY <= 1f || virtualY >= maxH - 1f
+        // Converte o toque físico (raw) para o espaço lógico
+        val logX = event.rawX * scaleX
+        val logY = event.rawY * scaleY
 
-                if (chegouNaBorda) {
-                    injector.injectTouch(
-                        MotionEvent.ACTION_UP,
-                        virtualX, virtualY,
-                        virtualDownTime,
-                        SystemClock.uptimeMillis()
-                    )
-                    virtualX = maxW / 2f
-                    virtualY = maxH / 2f
+        try {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastLogX = logX
+                    lastLogY = logY
+                    virtualX = logX
+                    virtualY = logY
                     virtualDownTime = SystemClock.uptimeMillis()
+
                     injector.injectTouch(
                         MotionEvent.ACTION_DOWN,
                         virtualX, virtualY,
                         virtualDownTime,
                         SystemClock.uptimeMillis()
                     )
-                } else {
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val deltaX = logX - lastLogX
+                    val deltaY = logY - lastLogY
+                    lastLogX = logX
+                    lastLogY = logY
+
+                    // Aplica a sensibilidade em cima do delta lógico
+                    virtualX = (virtualX + deltaX * sensitivityX)
+                        .coerceIn(0f, logicalWidth.toFloat())
+                    virtualY = (virtualY + deltaY * sensitivityY)
+                        .coerceIn(0f, logicalHeight.toFloat())
+
+                    // Reset de borda para permitir giros 360 graus infinitos
+                    val atEdge = virtualX <= 1f || virtualX >= logicalWidth - 1f ||
+                                virtualY <= 1f || virtualY >= logicalHeight - 1f
+
+                    if (atEdge) {
+                        injector.injectTouch(
+                            MotionEvent.ACTION_UP,
+                            virtualX, virtualY,
+                            virtualDownTime,
+                            SystemClock.uptimeMillis()
+                        )
+                        // Reposiciona o cursor virtual para o centro
+                        virtualX = logicalWidth / 2f
+                        virtualY = logicalHeight / 2f
+                        virtualDownTime = SystemClock.uptimeMillis()
+                        injector.injectTouch(
+                            MotionEvent.ACTION_DOWN,
+                            virtualX, virtualY,
+                            virtualDownTime,
+                            SystemClock.uptimeMillis()
+                        )
+                    } else {
+                        injector.injectTouch(
+                            MotionEvent.ACTION_MOVE,
+                            virtualX, virtualY,
+                            virtualDownTime,
+                            SystemClock.uptimeMillis()
+                        )
+                    }
+                }
+
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> {
                     injector.injectTouch(
-                        MotionEvent.ACTION_MOVE,
+                        MotionEvent.ACTION_UP,
                         virtualX, virtualY,
                         virtualDownTime,
                         SystemClock.uptimeMillis()
                     )
+                    virtualDownTime = 0L
                 }
             }
-
-            MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_CANCEL -> {
-                injector.injectTouch(
-                    MotionEvent.ACTION_UP,
-                    virtualX, virtualY,
-                    virtualDownTime,
-                    SystemClock.uptimeMillis()
-                )
-                virtualDownTime = 0L
-            }
+        } catch (e: Exception) {
+            // Qualquer erro de injeção (Binder morto, etc.) desativa o overlay por segurança
+            disable()
+        } finally {
+            event.recycle()
         }
     }
 
     fun destroy() {
         disable()
-        // inputInjector?.destroy() // Comentado para corrigir erro de compilação AIDL
+        injectionThread.quitSafely()
     }
 }
