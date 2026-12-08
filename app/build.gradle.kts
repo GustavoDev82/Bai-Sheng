@@ -1,3 +1,4 @@
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -19,7 +20,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 }
 
 dependencies {
@@ -27,13 +31,19 @@ dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:shizuku"))
     implementation(project(":feature:overlay"))
+
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 }
 
 tasks.register<Copy>("copyDebugApk") {
     dependsOn("assembleDebug")
+
     from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
-    into(layout.buildDirectory.dir("outputs/apk/debug"))
-    rename { "Bai-Sheng.apk" }
+
+    into(layout.buildDirectory.dir("outputs/apk/bai-sheng"))
+
+    rename {
+        "Bai-Sheng.apk"
+    }
 }
