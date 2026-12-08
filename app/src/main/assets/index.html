@@ -168,4 +168,67 @@
   })();
 </script>
 
+
+<script>
+  (function(){
+    const sx = document.getElementById('sensX');
+    const sy = document.getElementById('sensY');
+    const sxv = document.getElementById('sensXVal');
+    const syv = document.getElementById('sensYVal');
+    const st = document.getElementById('overlaySensStatus');
+    const toggle = document.getElementById('overlayToggle');
+
+    function update() {
+      if(!sx || !sy) return;
+      sxv.textContent = sx.value;
+      syv.textContent = sy.value;
+      if(window.BaiSheng && BaiSheng.setSensitivity){
+        BaiSheng.setSensitivity(parseFloat(sx.value), parseFloat(sy.value));
+      }
+    }
+
+    window.toggleSensitivityOverlay = function(isChecked){
+      if(!window.BaiSheng){ st.textContent = 'Ponte indisponível'; return; }
+      
+      if(isChecked){
+        if(BaiSheng.getSensitivityStatus && BaiSheng.getSensitivityStatus() !== 'ready'){
+          st.textContent = 'Erro: Shizuku não conectado';
+          toggle.checked = false;
+          return;
+        }
+        st.textContent = BaiSheng.enableSensitivityOverlay();
+      } else {
+        st.textContent = BaiSheng.disableSensitivityOverlay();
+      }
+    };
+
+    if(sx && sy){
+      sx.addEventListener('input', update);
+      sy.addEventListener('input', update);
+      update();
+    }
+
+    // CORREÇÃO DA NAVEGAÇÃO (Força as páginas a esconderem/mostrarem corretamente)
+    const originalShowPage = window.showPage;
+    window.showPage = function(pageId) {
+        if (originalShowPage) { originalShowPage(pageId); }
+        
+        document.querySelectorAll('.page, section[id^="page-"]').forEach(el => el.style.display = 'none');
+        
+        const target = document.getElementById('page-' + pageId) || document.getElementById(pageId);
+        if (target) {
+            target.style.display = 'block';
+        } else if (pageId === 'home') {
+            // Se a home não tiver ID, tenta pegar o main
+            const main = document.querySelector('main');
+            if (main) main.style.display = 'block';
+        }
+
+        document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+        const navBtn = document.querySelector(`.nav-item[data-page="${pageId}"]`);
+        if (navBtn) navBtn.classList.add('active');
+    };
+  })();
+</script>
+
 </body></html>
