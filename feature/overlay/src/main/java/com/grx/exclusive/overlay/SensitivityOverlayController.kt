@@ -13,24 +13,27 @@ import android.view.View
 import android.view.WindowManager
 import com.grx.exclusive.ipc.IInputInjector
 import com.grx.exclusive.shizuku.ShizukuBridge
+import kotlin.math.abs
+import kotlin.math.pow
 
 class SensitivityOverlayController(
     private val context: Context
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-
     private var captureView: View? = null
     private val inputInjector: IInputInjector? get() = ShizukuBridge.getInputInjector()
 
+    // Configurações base do usuário
     var sensitivityX: Float = 1.4f
     var sensitivityY: Float = 1.7f
 
-    // Variáveis de compensação
+    // Calibração de Emulador
+    private val HEAVY_Y_FACTOR = 0.55f 
+    private val ANGLE_LOCK_THRESHOLD = 8f 
+
+    // Variáveis de compensação Universal
     private var compensationX = 1.0f
     private var compensationY = 1.0f
-    
-    // Fator de "peso" para o eixo Y (Deixa o arrasto mais preciso)
-    private val HEAVY_Y_FACTOR = 0.65f 
 
     private var lastLogX = 0f
     private var lastLogY = 0f
@@ -85,7 +88,7 @@ class SensitivityOverlayController(
         sensitivityY = y.coerceAtLeast(0.1f)
     }
 
-    private fun calculateCompensation() {
+    private fun calculateUniversalCompensation() {
         try {
             val output = ShizukuBridge.execute("shell", "wm size")
             val physicalRegex = Regex("Physical size: (\\d+)x(\\d+)")
@@ -98,11 +101,17 @@ class SensitivityOverlayController(
                 val logicalW = context.resources.displayMetrics.widthPixels.toFloat()
                 val logicalH = context.resources.displayMetrics.heightPixels.toFloat()
 
-                // A MÁGICA: Se a tela atual for menor que a nativa, compensa!
-                // Ex: Nativa 1080 / Atual 720 = 1.5x de multiplicador.
-                // Se for maior ou igual, mantém 1.0 (sensação original).
-                compensationX = if (logicalW < nativeW && logicalW > 0) (nativeW / logicalW) else 1.0f
-                compensationY = if (logicalH < nativeH && logicalH > 0) (nativeH / logicalH) else 1.0f
+                if (logicalW > 0 && logicalH > 0) {
+                    // 🚀 MATEMÁTICA UNIVERSAL
+                    // Fator base (se a tela for 1080p e o jogo 720p, o fator é 1.5)
+                    val baseRatioX = nativeW / logicalW
+                    val baseRatioY = nativeH / logicalH
+
+                    // Aplica curva de suavização para não bugar em resoluções extremas
+                    // e faz o "Clamp" (limita) entre 0.5x e 2.5x para total segurança.
+                    compensationX = baseRatioX.toDouble().pow(0.95).toFloat().coerceIn(0.5f, 2.5f)
+                    compensationY = baseRatioY.toDouble().pow(0.90).toFloat().coerceIn(0.5f, 2.5f)
+                }
             }
         } catch (e: Exception) {
             compensationX = 1.0f
@@ -113,9 +122,9 @@ class SensitivityOverlayController(
     private fun handleTouchEvent(event: MotionEvent) {
         val injector = inputInjector ?: run { disable(); return }
 
-        // Recalcula a compensação a cada toque novo (caso mude a resolução em tempo real)
+        // Recalcula a compensação sempre que tocar na tela (caso mude a resolução)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            calculateCompensation()
+            calculateUniversalCompensation()
         }
 
         val logicalMetrics = context.resources.displayMetrics
@@ -145,16 +154,18 @@ class SensitivityOverlayController(
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    val deltaX = logX - lastLogX
-                    val deltaY = logY - lastLogY
+                    var deltaX = logX - lastLogX
+                    var deltaY = logY - lastLogY
                     lastLogX = logX
                     lastLogY = logY
 
-                    // 🚀 APLICAÇÃO DA MATEMÁTICA:
-                    // X: Sensibilidade Base * Fator de Resolução Baixa
+                    // ANGLE LOCK: Evita que o dedo escorregue e a mira suba sem querer
+                    if (abs(deltaX) > abs(deltaY) * 2.5f && abs(deltaY) < ANGLE_LOCK_THRESHOLD) {
+                        deltaY = 0f
+                    }
+
+                    // Aplica a matemática final
                     val finalSensX = sensitivityX * compensationX
-                    
-                    // Y: Sensibilidade Base * Fator de Resolução Baixa * Fator de Peso (Heavy)
                     val finalSensY = sensitivityY * compensationY * HEAVY_Y_FACTOR
 
                     virtualX = (virtualX + deltaX * finalSensX).coerceIn(0f, logicalWidth.toFloat())
