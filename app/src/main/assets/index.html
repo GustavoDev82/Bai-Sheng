@@ -65,7 +65,43 @@
         <p class="footnote">Bai Sheng altera a resolução lógica do display por meio do Shizuku. A resposta visual de cada jogo pode variar conforme sua própria adaptação de tela.</p>
       </section>
     </main>
-    <nav class="bottom-nav"><button class="nav-item active" data-page="home" onclick="showPage('home')"><span>⌂</span>INÍCIO</button><button class="nav-item" data-page="devices" onclick="showPage('devices')"><span>▣</span>DISPOSITIVOS</button><button class="nav-item" data-page="resolutions" onclick="showPage('resolutions')"><span>▦</span>RESOLUÇÕES</button><button class="nav-item" data-page="settings" onclick="showPage('settings')"><span>⚙</span>AJUSTES</button></nav>
+    
+    <!-- PÁGINA EXTRAS (Apenas Sensibilidade) -->
+    <section id="page-extras" class="page" style="display: none; padding: 16px;">
+      <div class="settings-group" style="margin-top: 20px;">
+        <div class="settings-title">SENSIBILIDADE X / Y (FREE FIRE)</div>
+        <p style="font-size: 12px; opacity: 0.7; margin-bottom: 16px;">
+          O app ajusta automaticamente a velocidade baseada na sua resolução. O eixo Y é naturalmente mais pesado para precisão.
+        </p>
+        
+        <div style="display: flex; align-items: center; gap: 12px; margin: 16px 0;">
+          <label style="width: 20px; font-weight: bold;">X</label>
+          <input type="range" id="sensX" min="0.5" max="4" step="0.1" value="1.4" style="flex: 1;">
+          <span id="sensXVal" style="width: 30px; text-align: right;">1.4</span>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 12px; margin: 16px 0;">
+          <label style="width: 20px; font-weight: bold;">Y</label>
+          <input type="range" id="sensY" min="0.5" max="4" step="0.1" value="1.7" style="flex: 1;">
+          <span id="sensYVal" style="width: 30px; text-align: right;">1.7</span>
+        </div>
+
+        <div class="setting-row" style="margin-top: 24px;">
+          <div>
+            <b>Ativar Overlay</b>
+            <span>Habilite para aplicar a sensibilidade no jogo.</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="overlayToggle" onchange="toggleSensitivityOverlay(this.checked)">
+            <span></span>
+          </label>
+        </div>
+        <p id="overlaySensStatus" style="margin-top: 12px; font-size: 13px; opacity: 0.8; text-align: center;"></p>
+      </div>
+    </section>
+
+    <nav class="bottom-nav"><button class="nav-item active" data-page="home" onclick="showPage('home')"><span>⌂</span>INÍCIO</button><button class="nav-item" data-page="devices" onclick="showPage('devices')"><span>▣</span>DISPOSITIVOS</button><button class="nav-item" data-page="resolutions" onclick="showPage('resolutions')"><span>▦</span>RESOLUÇÕES</button><button class="nav-item" data-page="settings" onclick="showPage('settings')"><span>⚙</span>AJUSTES</button>
+      <button class="nav-item" data-page="extras" onclick="showPage('extras')"><span>🛠</span>EXTRAS</button></nav>
   </div>
   <div id="toast" class="toast"></div>
   <script src="app.js"></script>
@@ -89,28 +125,47 @@
   <p id="overlaySensStatus" style="margin-top:8px;font-size:13px;opacity:0.8"></p>
 </section>
 
+
+
 <script>
   (function(){
-    const sx=document.getElementById('sensX'),sy=document.getElementById('sensY');
-    const sxv=document.getElementById('sensXVal'),syv=document.getElementById('sensYVal');
-    const st=document.getElementById('overlaySensStatus');
-    function update(){
-      sxv.textContent=sx.value; syv.textContent=sy.value;
-      if(window.BaiSheng&&BaiSheng.setSensitivity){
-        BaiSheng.setSensitivity(parseFloat(sx.value),parseFloat(sy.value));
+    const sx = document.getElementById('sensX');
+    const sy = document.getElementById('sensY');
+    const sxv = document.getElementById('sensXVal');
+    const syv = document.getElementById('sensYVal');
+    const st = document.getElementById('overlaySensStatus');
+    const toggle = document.getElementById('overlayToggle');
+
+    function update() {
+      if(!sx || !sy) return;
+      sxv.textContent = sx.value;
+      syv.textContent = sy.value;
+      if(window.BaiSheng && BaiSheng.setSensitivity){
+        BaiSheng.setSensitivity(parseFloat(sx.value), parseFloat(sy.value));
       }
     }
-    window.ativarOverlaySens=function(){
-      if(!window.BaiSheng){st.textContent='Ponte indisponivel';return;}
-      if(BaiSheng.getSensitivityStatus&&BaiSheng.getSensitivityStatus()!=='ready'){
-        st.textContent='Shizuku nao conectado';return;
+
+    window.toggleSensitivityOverlay = function(isChecked){
+      if(!window.BaiSheng){ st.textContent = 'Ponte indisponível'; return; }
+      
+      if(isChecked){
+        if(BaiSheng.getSensitivityStatus && BaiSheng.getSensitivityStatus() !== 'ready'){
+          st.textContent = 'Erro: Shizuku não conectado';
+          toggle.checked = false;
+          return;
+        }
+        st.textContent = BaiSheng.enableSensitivityOverlay();
+      } else {
+        st.textContent = BaiSheng.disableSensitivityOverlay();
       }
-      st.textContent=BaiSheng.enableSensitivityOverlay();
     };
-    window.desativarOverlaySens=function(){
-      if(window.BaiSheng)st.textContent=BaiSheng.disableSensitivityOverlay();
-    };
-    sx.addEventListener('input',update);sy.addEventListener('input',update);update();
+
+    if(sx && sy){
+      sx.addEventListener('input', update);
+      sy.addEventListener('input', update);
+      update();
+    }
   })();
 </script>
+
 </body></html>
