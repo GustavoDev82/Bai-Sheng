@@ -147,6 +147,6 @@ class SensitivityOverlayController(
 
     fun destroy() {
         disable()
-        inputInjector?.destroy()
+        // inputInjector?.destroy() // Comentado para corrigir erro de compilação AIDL
     }
 }
