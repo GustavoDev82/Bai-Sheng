@@ -70,6 +70,9 @@
     
 
     
+    
+
+    
     <section id="page-extras" class="page" style="display: none; padding: 16px; padding-bottom: 120px;">
       <div class="settings-group" style="margin-top: 20px; background: #1e2433; border-radius: 16px; padding: 20px;">
         <div style="font-weight: bold; color: #5b8df5; margin-bottom: 8px;">SENSIBILIDADE X / Y</div>
@@ -136,6 +139,9 @@
 
 
 
+
+
+
 <script>
   (function(){
     const sx = document.getElementById('sensX');
@@ -175,7 +181,6 @@
       update();
     }
 
-    // Força a navegação correta entre as abas
     const originalShowPage = window.showPage;
     window.showPage = function(pageId) {
         if (originalShowPage) { originalShowPage(pageId); }

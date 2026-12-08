@@ -23,10 +23,8 @@ class SensitivityOverlayController(private val context: Context) {
     var sensitivityX: Float = 1.4f
     var sensitivityY: Float = 1.7f
 
-    // Peso vertical (Heavy Y)
     private val HEAVY_Y_FACTOR = 0.65f 
 
-    // Compensação de resolução
     private var compX = 1.0f
     private var compY = 1.0f
     private var logicalW = 0f
@@ -50,7 +48,6 @@ class SensitivityOverlayController(private val context: Context) {
         logicalW = metrics.widthPixels.toFloat()
         logicalH = metrics.heightPixels.toFloat()
 
-        // Calcula a resolução em background para não dar delay
         updateResolutionMath(logicalW, logicalH)
 
         val params = WindowManager.LayoutParams(
@@ -83,17 +80,21 @@ class SensitivityOverlayController(private val context: Context) {
         injectionHandler.post {
             try {
                 val output = ShizukuBridge.execute("shell", "wm size")
-                val match = Regex("Physical size: (\\d+)x(\\d+)").find(output)
+                // Lê tanto "Physical size" quanto "Override size" para garantir
+                val physMatch = Regex("Physical size: (\\d+)x(\\d+)").find(output)
+                val overMatch = Regex("Override size: (\\d+)x(\\d+)").find(output)
                 
-                if (match != null) {
-                    val nativeW = match.groupValues[1].toFloat()
-                    val nativeH = match.groupValues[2].toFloat()
+                if (physMatch != null) {
+                    val nativeW = physMatch.groupValues[1].toFloat()
+                    val nativeH = physMatch.groupValues[2].toFloat()
                     
-                    // A MATEMÁTICA CORRIGIDA:
-                    // Se nativa é 1080 e atual é 720, compX = 1.5 (fica mais rápido).
-                    // Se nativa é 2400 e atual é 600, compY = 4.0 (fica extremamente rápido).
-                    compX = if (nativeW > 0 && currentW > 0) (nativeW / currentW).coerceIn(0.5f, 5.0f) else 1.0f
-                    compY = if (nativeH > 0 && currentH > 0) (nativeH / currentH).coerceIn(0.5f, 5.0f) else 1.0f
+                    // Se houver Override size (resolução mudada), usa ela. Senão, usa a lógica atual.
+                    val activeW = overMatch?.groupValues?.get(1)?.toFloatOrNull() ?: currentW
+                    val activeH = overMatch?.groupValues?.get(2)?.toFloatOrNull() ?: currentH
+
+                    // Matemática Corrigida (Boost forte para resoluções menores)
+                    compX = if (nativeW > 0 && activeW > 0) (nativeW / activeW).coerceIn(0.5f, 6.0f) else 1.0f
+                    compY = if (nativeH > 0 && activeH > 0) (nativeH / activeH).coerceIn(0.5f, 6.0f) else 1.0f
                 }
             } catch (_: Exception) {}
         }
@@ -114,15 +115,14 @@ class SensitivityOverlayController(private val context: Context) {
     private fun handleTouchEvent(event: MotionEvent) {
         val injector = inputInjector ?: run { disable(); return }
 
-        // Atualiza a matemática a cada novo toque para garantir que está na resolução certa
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            // Recalcula ao tocar na tela para garantir
             updateResolutionMath(logicalW, logicalH)
         }
 
         try {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    // Lê o rawX direto (ele já está no espaço lógico do sistema)
                     lastRawX = event.rawX
                     lastRawY = event.rawY
                     virtualX = event.rawX
@@ -132,20 +132,18 @@ class SensitivityOverlayController(private val context: Context) {
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    // Pega o delta puro do movimento do dedo
                     val deltaX = event.rawX - lastRawX
                     val deltaY = event.rawY - lastRawY
                     lastRawX = event.rawX
                     lastRawY = event.rawY
 
-                    // AQUI ESTÁ A CORREÇÃO: Sem conversão dupla, aplicando o boost direto.
+                    // Aplica a sensibilidade base * compensação
                     val finalSensX = sensitivityX * compX
                     val finalSensY = sensitivityY * compY * HEAVY_Y_FACTOR
 
                     virtualX = (virtualX + deltaX * finalSensX).coerceIn(0f, logicalW)
                     virtualY = (virtualY + deltaY * finalSensY).coerceIn(0f, logicalH)
 
-                    // Se bater na borda, reseta pro centro (Giro 360º)
                     val atEdge = virtualX <= 1f || virtualX >= logicalW - 1f ||
                                 virtualY <= 1f || virtualY >= logicalH - 1f
 
@@ -166,7 +164,7 @@ class SensitivityOverlayController(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            disable() // Fail-Safe
+            disable()
         } finally {
             event.recycle()
         }
