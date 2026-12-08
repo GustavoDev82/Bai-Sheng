@@ -69,4 +69,48 @@
   </div>
   <div id="toast" class="toast"></div>
   <script src="app.js"></script>
+
+<section id="sens-panel" style="padding:16px;border-top:1px solid #2a2a2a;margin-top:20px">
+  <h3 style="margin-bottom:12px">Sensibilidade X / Y</h3>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+    <label>X</label>
+    <input type="range" id="sensX" min="0.5" max="4" step="0.1" value="1.5" style="flex:1">
+    <span id="sensXVal">1.5</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+    <label>Y</label>
+    <input type="range" id="sensY" min="0.5" max="4" step="0.1" value="1.5" style="flex:1">
+    <span id="sensYVal">1.5</span>
+  </div>
+  <div style="display:flex;gap:8px">
+    <button onclick="ativarOverlaySens()">Ativar Overlay</button>
+    <button onclick="desativarOverlaySens()">Desativar</button>
+  </div>
+  <p id="overlaySensStatus" style="margin-top:8px;font-size:13px;opacity:0.8"></p>
+</section>
+
+<script>
+  (function(){
+    const sx=document.getElementById('sensX'),sy=document.getElementById('sensY');
+    const sxv=document.getElementById('sensXVal'),syv=document.getElementById('sensYVal');
+    const st=document.getElementById('overlaySensStatus');
+    function update(){
+      sxv.textContent=sx.value; syv.textContent=sy.value;
+      if(window.BaiSheng&&BaiSheng.setSensitivity){
+        BaiSheng.setSensitivity(parseFloat(sx.value),parseFloat(sy.value));
+      }
+    }
+    window.ativarOverlaySens=function(){
+      if(!window.BaiSheng){st.textContent='Ponte indisponivel';return;}
+      if(BaiSheng.getSensitivityStatus&&BaiSheng.getSensitivityStatus()!=='ready'){
+        st.textContent='Shizuku nao conectado';return;
+      }
+      st.textContent=BaiSheng.enableSensitivityOverlay();
+    };
+    window.desativarOverlaySens=function(){
+      if(window.BaiSheng)st.textContent=BaiSheng.disableSensitivityOverlay();
+    };
+    sx.addEventListener('input',update);sy.addEventListener('input',update);update();
+  })();
+</script>
 </body></html>

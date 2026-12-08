@@ -16,6 +16,7 @@ import com.grx.exclusive.domain.LowResolutionCatalog
 import com.grx.exclusive.overlay.ResolutionOverlayService
 import com.grx.exclusive.shizuku.DisplayController
 import com.grx.exclusive.shizuku.ShizukuBridge
+import com.grx.exclusive.app.SensitivitySetup
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -107,6 +108,33 @@ class MainActivity : Activity() {
             LowResolutionCatalog.presets.forEach { p -> put(org.json.JSONObject().apply { put("name", p.name); put("width", p.width); put("height", p.height) }) }
         }.toString()
         @JavascriptInterface fun openOverlaySettings() { runOnUiThread { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } }
+
+        @JavascriptInterface fun setSensitivity(x: Float, y: Float) {
+            SensitivitySetup.getOrCreate(this@MainActivity).updateSensitivity(x, y)
+        }
+
+        @JavascriptInterface fun enableSensitivityOverlay(): String {
+            return try {
+                val ctrl = SensitivitySetup.getOrCreate(this@MainActivity)
+                if (ShizukuBridge.getInputInjector() == null) {
+                    "not_ready: Shizuku nao conectado"
+                } else {
+                    ctrl.enable()
+                    "Overlay de sensibilidade ativado"
+                }
+            } catch (e: Exception) {
+                "Erro: ${e.message}"
+            }
+        }
+
+        @JavascriptInterface fun disableSensitivityOverlay(): String {
+            SensitivitySetup.getOrCreate(this@MainActivity).disable()
+            return "Overlay de sensibilidade desativado"
+        }
+
+        @JavascriptInterface fun getSensitivityStatus(): String {
+            return if (ShizukuBridge.getInputInjector() != null) "ready" else "not_ready"
+        }
     }
 
     override fun onResume() {
