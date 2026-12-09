@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "Bai-Sheng"
-include(":app", ":core:domain", ":core:ipc", ":core:data", ":core:shizuku", ":feature:overlay")
+include(":app", ":core:domain", ":core:ipc", ":core:data", ":core:shizuku", ":feature:overlay", ":feature:bsse")

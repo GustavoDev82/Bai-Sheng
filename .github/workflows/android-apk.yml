@@ -46,6 +46,9 @@ jobs:
       - name: Run domain tests
         run: gradle --no-daemon :core:domain:test
 
+      - name: Run BSSE tests
+        run: gradle --no-daemon :feature:bsse:test
+
       - name: Build and name APK
         run: gradle --no-daemon :app:copyDebugApk
 
