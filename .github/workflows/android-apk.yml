@@ -66,6 +66,31 @@ jobs:
             jar tf "$jarfile"
           done < <(find feature/bsse/build/libs -maxdepth 1 -name "*.jar" -type f 2>/dev/null)
 
+      - name: Inspect BSSE test classpath
+        run: |
+          cat > /tmp/bsse-classpath.init.gradle <<'GRADLE'
+          gradle.projectsEvaluated {
+              def p = gradle.rootProject.project(":feature:bsse")
+              def sourceSets = p.extensions.getByName("sourceSets")
+              def main = sourceSets.getByName("main")
+              def test = sourceSets.getByName("test")
+
+              println "===== BSSE MAIN OUTPUT ====="
+              main.output.classesDirs.files.each { println it }
+
+              println "===== BSSE TEST COMPILE CLASSPATH ====="
+              test.compileClasspath.files.each { println it }
+
+              println "===== BSSE TEST RUNTIME CLASSPATH ====="
+              test.runtimeClasspath.files.each { println it }
+
+              println "===== MAIN OUTPUT IN TEST CLASSPATH ====="
+              println test.compileClasspath.files.containsAll(main.output.classesDirs.files)
+          }
+          GRADLE
+
+          gradle --no-daemon -I /tmp/bsse-classpath.init.gradle :feature:bsse:help
+
       - name: Run BSSE tests
         run: gradle --no-daemon --no-build-cache -Pkotlin.incremental=false -Pkotlin.compiler.execution.strategy=in-process :feature:bsse:clean :feature:bsse:test
 
@@ -79,4 +104,4 @@ jobs:
           path: app/build/outputs/apk/bai-sheng/Bai-Sheng.apk
           if-no-files-found: error
           retention-days: 14
-          
+
