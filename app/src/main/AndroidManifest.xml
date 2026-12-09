@@ -9,7 +9,9 @@
         android:hardwareAccelerated="true"
         android:label="Bai Sheng"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:icon=\"@mipmap/ic_launcher\"
+        android:roundIcon=\"@mipmap/ic_launcher_round\">
 
         <activity
             android:name="com.grx.exclusive.MainActivity"
