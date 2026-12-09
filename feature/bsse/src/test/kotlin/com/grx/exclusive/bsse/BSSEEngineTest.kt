@@ -4,10 +4,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-class BSSEEngineTest {
+class BSSEngineTest {
 
-    private fun createEngine(): BSSEEngine {
-        return BSSEEngine(
+    private fun createEngine(): BSSEngine {
+        return BSSEngine(
             BSSEConfig(
                 virtualCpi = 800.0,
                 targetCm360 = 20.0,
@@ -182,7 +182,7 @@ class BSSEEngineTest {
         )
 
         val engine = BSSEngine(config)
-        val reference = BSSEEngine(config)
+        val reference = BSSEngine(config)
 
         assertFailsWith<IllegalArgumentException> {
             engine.process(BSSEInput(1.0, Double.MAX_VALUE))

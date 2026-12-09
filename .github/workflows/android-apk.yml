@@ -55,9 +55,9 @@ jobs:
 
           echo "===== BSSE ENGINE CLASS ====="
           if [ -f "feature/bsse/build/classes/kotlin/main/com/grx/exclusive/bsse/BSSEngine.class" ]; then
-            echo "BSSEEngine.class FOUND"
+            echo "BSSEngine.class FOUND"
           else
-            echo "BSSEEngine.class NOT FOUND"
+            echo "BSSEngine.class NOT FOUND"
           fi
 
           echo "===== MODULE JAR CONTENTS ====="
