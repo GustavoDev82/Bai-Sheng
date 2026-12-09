@@ -113,29 +113,33 @@ class MainActivity : Activity() {
             SensitivitySetup.getOrCreate(this@MainActivity).updateSensitivity(x, y)
         }
 
-        @JavascriptInterface fun enableSensitivityOverlay(): String {
+        @JavascriptInterface
+        fun enableSensitivityOverlay(): String {
             return try {
-                val ctrl = SensitivitySetup.getOrCreate(this@MainActivity)
-                if (ShizukuBridge.getInputInjector() == null) {
-                    "not_ready: Shizuku nao conectado"
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    "Erro: conceda a permissão de sobreposição nas configurações."
                 } else {
-                    ctrl.enable()
-                    "Overlay de sensibilidade ativado"
+                    val ctrl = SensitivitySetup.getOrCreate(this@MainActivity)
+                    if (ctrl.enable()) {
+                        "Bolha de sensibilidade ativada. Arraste para mover."
+                    } else {
+                        "Erro: não foi possível criar a bolha flutuante."
+                    }
                 }
             } catch (e: Exception) {
                 "Erro: ${e.message}"
             }
         }
 
-        @JavascriptInterface fun disableSensitivityOverlay(): String {
-            SensitivitySetup.getOrCreate(this@MainActivity).disable()
-            return "Overlay de sensibilidade desativado"
+
+        @JavascriptInterface
+        fun disableSensitivityOverlay(): String {
+            SensitivitySetup.getController()?.disable()
+            return "Bolha de sensibilidade desativada"
         }
 
-        @JavascriptInterface fun getSensitivityStatus(): String {
-            return if (ShizukuBridge.getInputInjector() != null) "ready" else "not_ready"
-        }
-    }
+
+}
 
     override fun onResume() {
         super.onResume()

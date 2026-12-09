@@ -73,7 +73,7 @@
     
 
     
-    <section id="page-extras" class="page" style="display: none; padding: 16px; padding-bottom: 120px;">
+    <section id="page-extras" class="page" style="padding: 16px; padding-bottom: 120px;">
       <div class="settings-group" style="margin-top: 20px; background: #1e2433; border-radius: 16px; padding: 20px;">
         <div style="font-weight: bold; color: #5b8df5; margin-bottom: 8px;">SENSIBILIDADE X / Y</div>
         <p style="font-size: 12px; opacity: 0.7; margin-bottom: 24px; color: #fff;">
@@ -112,24 +112,6 @@
   <div id="toast" class="toast"></div>
   <script src="app.js"></script>
 
-<section id="sens-panel" style="padding:16px;border-top:1px solid #2a2a2a;margin-top:20px">
-  <h3 style="margin-bottom:12px">Sensibilidade X / Y</h3>
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-    <label>X</label>
-    <input type="range" id="sensX" min="0.5" max="4" step="0.1" value="1.5" style="flex:1">
-    <span id="sensXVal">1.5</span>
-  </div>
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
-    <label>Y</label>
-    <input type="range" id="sensY" min="0.5" max="4" step="0.1" value="1.5" style="flex:1">
-    <span id="sensYVal">1.5</span>
-  </div>
-  <div style="display:flex;gap:8px">
-    <button onclick="ativarOverlaySens()">Ativar Overlay</button>
-    <button onclick="desativarOverlaySens()">Desativar</button>
-  </div>
-  <p id="overlaySensStatus" style="margin-top:8px;font-size:13px;opacity:0.8"></p>
-</section>
 
 
 
@@ -142,56 +124,5 @@
 
 
 
-<script>
-  (function(){
-    const sx = document.getElementById('sensX');
-    const sy = document.getElementById('sensY');
-    const sxv = document.getElementById('sensXVal');
-    const syv = document.getElementById('sensYVal');
-    const st = document.getElementById('overlaySensStatus');
-    const toggle = document.getElementById('overlayToggle');
-
-    function update() {
-      if(!sx || !sy) return;
-      sxv.textContent = sx.value;
-      syv.textContent = sy.value;
-      if(window.BaiSheng && BaiSheng.setSensitivity){
-        BaiSheng.setSensitivity(parseFloat(sx.value), parseFloat(sy.value));
-      }
-    }
-
-    window.toggleSensitivityOverlay = function(isChecked){
-      if(!window.BaiSheng){ st.textContent = 'Ponte indisponível'; return; }
-      
-      if(isChecked){
-        if(BaiSheng.getSensitivityStatus && BaiSheng.getSensitivityStatus() !== 'ready'){
-          st.textContent = 'Erro: Shizuku não conectado';
-          toggle.checked = false;
-          return;
-        }
-        st.textContent = BaiSheng.enableSensitivityOverlay();
-      } else {
-        st.textContent = BaiSheng.disableSensitivityOverlay();
-      }
-    };
-
-    if(sx && sy){
-      sx.addEventListener('input', update);
-      sy.addEventListener('input', update);
-      update();
-    }
-
-    const originalShowPage = window.showPage;
-    window.showPage = function(pageId) {
-        if (originalShowPage) { originalShowPage(pageId); }
-        document.querySelectorAll('.page, section[id^="page-"]').forEach(el => el.style.display = 'none');
-        const target = document.getElementById('page-' + pageId) || document.getElementById(pageId);
-        if (target) target.style.display = 'block';
-        document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-        const navBtn = document.querySelector(`.nav-item[data-page="${pageId}"]`);
-        if (navBtn) navBtn.classList.add('active');
-    };
-  })();
-</script>
 
 </body></html>

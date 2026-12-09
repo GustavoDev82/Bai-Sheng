@@ -25,4 +25,70 @@ function toggleBubble(enabled){try{const message=enabled?BaiSheng.startBubble():
 function openOverlaySettings(){try{BaiSheng.openOverlaySettings()}catch(e){toast('Configuração indisponível.')}}
 function refreshNativeState(){try{const connected=BaiSheng.getStatus();$('shizukuStatus').textContent=connected;const enabled=BaiSheng.isBubbleEnabled();$('bubbleToggle').checked=enabled;$('bubbleToggleSettings').checked=enabled}catch(e){}}
 window.onNativeStatus=message=>{$('shizukuStatus').textContent=message;toast(message)};
-document.addEventListener('DOMContentLoaded',()=>{renderQuick();renderPresets();renderDevices();refreshNativeState();['widthInput','heightInput'].forEach(id=>$(id).addEventListener('input',updatePreview));document.querySelectorAll('.mode-option input').forEach(r=>r.addEventListener('change',()=>document.querySelectorAll('.mode-option').forEach(el=>el.classList.toggle('selected',el.querySelector('input').checked))));updatePreview()});
+
+function updateSensitivity() {
+    const sx = $('sensX');
+    const sy = $('sensY');
+    const sxv = $('sensXVal');
+    const syv = $('sensYVal');
+
+    if (!sx || !sy) return;
+
+    if (sxv) sxv.textContent = sx.value;
+    if (syv) syv.textContent = sy.value;
+
+    try {
+        if (window.BaiSheng && BaiSheng.setSensitivity) {
+            BaiSheng.setSensitivity(
+                parseFloat(sx.value),
+                parseFloat(sy.value)
+            );
+        }
+    } catch (e) {
+        console.error('Falha ao atualizar sensibilidade:', e);
+    }
+}
+
+function toggleSensitivityOverlay(enabled) {
+    const toggle = $('overlayToggle');
+    const status = $('overlaySensStatus');
+
+    if (!window.BaiSheng) {
+        if (status) status.textContent = 'Ponte Android indisponível.';
+        if (toggle) toggle.checked = false;
+        return;
+    }
+
+    try {
+        if (enabled) {
+            updateSensitivity();
+
+            const result = BaiSheng.enableSensitivityOverlay();
+
+            if (
+                !result ||
+                result.toLowerCase().startsWith('erro') ||
+                result.toLowerCase().startsWith('not_ready')
+            ) {
+                if (toggle) toggle.checked = false;
+            }
+
+            if (status) status.textContent = result;
+        } else {
+            const result = BaiSheng.disableSensitivityOverlay();
+            if (status) status.textContent = result;
+        }
+    } catch (e) {
+        if (toggle) toggle.checked = false;
+        if (status) status.textContent = 'Falha ao controlar o overlay.';
+        console.error(e);
+    }
+}
+
+document.addEventListener('DOMContentLoaded',()=>{renderQuick();renderPresets();renderDevices();refreshNativeState();
+const sensX = $('sensX');
+const sensY = $('sensY');
+if (sensX) sensX.addEventListener('input', updateSensitivity);
+if (sensY) sensY.addEventListener('input', updateSensitivity);
+updateSensitivity();
+['widthInput','heightInput'].forEach(id=>$(id).addEventListener('input',updatePreview));document.querySelectorAll('.mode-option input').forEach(r=>r.addEventListener('change',()=>document.querySelectorAll('.mode-option').forEach(el=>el.classList.toggle('selected',el.querySelector('input').checked))));updatePreview()});
