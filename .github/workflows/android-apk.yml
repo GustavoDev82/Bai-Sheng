@@ -67,7 +67,7 @@ jobs:
           done < <(find feature/bsse/build/libs -maxdepth 1 -name "*.jar" -type f 2>/dev/null)
 
       - name: Run BSSE tests
-        run: gradle --no-daemon :feature:bsse:test
+        run: gradle --no-daemon --no-build-cache -Pkotlin.incremental=false -Pkotlin.compiler.execution.strategy=in-process :feature:bsse:clean :feature:bsse:test
 
       - name: Build and name APK
         run: gradle --no-daemon :app:copyDebugApk
