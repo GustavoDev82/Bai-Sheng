@@ -46,6 +46,26 @@ jobs:
       - name: Run domain tests
         run: gradle --no-daemon :core:domain:test
 
+      - name: Diagnose BSSE compiled classes
+        run: |
+          gradle --no-daemon :feature:bsse:jar
+
+          echo "===== KOTLIN CLASS OUTPUT ====="
+          find feature/bsse/build/classes/kotlin/main -type f -print
+
+          echo "===== BSSE ENGINE CLASS ====="
+          if [ -f "feature/bsse/build/classes/kotlin/main/com/grx/exclusive/bsse/BSSEngine.class" ]; then
+            echo "BSSEEngine.class FOUND"
+          else
+            echo "BSSEEngine.class NOT FOUND"
+          fi
+
+          echo "===== MODULE JAR CONTENTS ====="
+          while IFS= read -r jarfile; do
+            echo "--- $jarfile ---"
+            jar tf "$jarfile"
+          done < <(find feature/bsse/build/libs -maxdepth 1 -name "*.jar" -type f 2>/dev/null)
+
       - name: Run BSSE tests
         run: gradle --no-daemon :feature:bsse:test
 
