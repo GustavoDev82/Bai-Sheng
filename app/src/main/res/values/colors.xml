@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Splash screen background color: matches the app dark theme -->
+    <color name="splash_background">#070C16</color>
+
+    <!-- Primary blue -->
+    <color name="bs_primary">#2687FF</color>
+    <color name="bs_primary_dark">#1264DC</color>
+    <color name="bs_highlight">#63B4FF</color>
+    <color name="bs_white">#F3F7FF</color>
+    <color name="bs_muted">#8493A8</color>
+    <color name="bs_border">#1B2B42</color>
+    <color name="bs_danger">#FF687D</color>
+
+</resources>
