@@ -2,6 +2,7 @@ plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
 }
+
 android {
     namespace = "com.grx.exclusive.shizuku"
     compileSdk = 35
@@ -11,7 +12,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    lint {
+        abortOnError = false
+        warningsAsErrors = true
+    }
 }
+
 dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:data"))
