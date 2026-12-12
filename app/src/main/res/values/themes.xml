@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Splash Screen theme for API 31+ -->
+    <style name="BaiSheng.Splash" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <!-- App theme (fallback for older devices) -->
+    <style name="BaiSheng.AppTheme" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">#2687FF</item>
+        <item name="colorPrimaryVariant">#1264DC</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:statusBarColor">#070C16</item>
+        <item name="android:navigationBarColor">#070C16</item>
+    </style>
+
+</resources>
