@@ -6,123 +6,195 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand-mark">BS</div>
+  <div class="app-shell" role="application" aria-label="Bai Sheng — Controle de Resolução">
+    <header class="topbar" role="banner">
+      <div class="brand-mark" aria-hidden="true">BS</div>
       <div class="brand-copy"><strong>BAI SHENG</strong><span>RESOLUTION CONTROL</span></div>
-      <button class="icon-button" onclick="showPage('settings')" aria-label="Configurações">⚙</button>
+      <button class="icon-button" onclick="showPage('settings')" aria-label="Configurações" title="Configurações">⚙</button>
     </header>
-    <main>
-      <section id="page-home" class="page active">
+    <main role="main" tabindex="-1">
+      <!-- ─── HOME ──────────────────────────────────────── -->
+      <section id="page-home" class="page active" role="region" aria-label="Controle principal">
         <div class="eyebrow">DISPLAY CONTROL / 01</div>
         <h1>Controle sua<br><span>resolução.</span></h1>
         <p class="muted intro">Escolha um perfil, aplique com precisão e restaure a configuração original quando quiser.</p>
-        <div class="display-card">
-          <div class="card-top"><span class="dot"></span><span>PAINEL DE RESOLUÇÃO</span><span class="live-label">READY</span></div>
-          <div class="resolution-value" id="selectedResolution">1280<span>×</span>720</div>
+        <div class="display-card" role="status" aria-live="polite">
+          <div class="card-top"><span class="dot" aria-hidden="true"></span><span>PAINEL DE RESOLUÇÃO</span><span class="live-label">READY</span></div>
+          <div class="resolution-value" id="selectedResolution" aria-label="Resolução selecionada">1280<span>×</span>720</div>
           <div class="resolution-meta"><span>PERFIL SELECIONADO</span><strong id="selectedProfile">HD · LOW RESOLUTION</strong></div>
           <div class="card-rule"></div>
-          <div class="quick-row"><button class="quick-btn active" onclick="selectPreset(0)">HD 720p</button><button class="quick-btn" onclick="selectPreset(1)">HD+ 768p</button><button class="quick-btn" onclick="showPage('studio')">PERSONALIZAR ↗</button></div>
+          <div class="quick-row">
+            <button class="quick-btn active" onclick="selectPreset(0)" aria-label="Selecionar HD 720p">HD 720p</button>
+            <button class="quick-btn" onclick="selectPreset(1)" aria-label="Selecionar HD+ 768p">HD+ 768p</button>
+            <button class="quick-btn" onclick="showPage('studio')" aria-label="Criar resolução personalizada">PERSONALIZAR ↗</button>
+          </div>
         </div>
         <div class="action-grid">
-          <button class="primary-action" onclick="applySelected()"><span class="action-icon">↗</span><span><b>APLICAR RESOLUÇÃO</b><small>Executar perfil selecionado</small></span></button>
-          <button class="secondary-action" onclick="restoreOriginal()"><span class="action-icon">↺</span><span><b>RESTAURAR ORIGINAL</b><small>Voltar à configuração salva</small></span></button>
+          <button class="primary-action" onclick="applySelected()" aria-label="Aplicar resolução selecionada">
+            <span class="action-icon" aria-hidden="true">↗</span>
+            <span><b>APLICAR RESOLUÇÃO</b><small>Executar perfil selecionado</small></span>
+          </button>
+          <button class="secondary-action" onclick="restoreOriginal()" aria-label="Restaurar configuração original">
+            <span class="action-icon" aria-hidden="true">↺</span>
+            <span><b>RESTAURAR ORIGINAL</b><small>Voltar à configuração salva</small></span>
+          </button>
         </div>
-        <div class="section-heading"><div><span class="eyebrow">QUICK ACCESS</span><h2>Biblioteca rápida</h2></div><button class="text-link" onclick="showPage('resolutions')">VER TODAS ↗</button></div>
-        <div id="quickPresets" class="preset-grid"></div>
-        <div class="bubble-card"><div class="bubble-symbol">◉</div><div class="bubble-copy"><b>Bolha flutuante</b><span>Acesse os perfis sem voltar à tela inicial.</span></div><label class="switch"><input type="checkbox" id="bubbleToggle" onchange="toggleBubble(this.checked)"><span></span></label></div>
-      </section>
-      <section id="page-devices" class="page">
-        <div class="eyebrow">DEVICE LIBRARY / 02</div><h1>Biblioteca de<br><span>dispositivos.</span></h1><p class="muted intro">Referências de resolução por fabricante e linha.</p>
-        <div class="search-wrap"><span>⌕</span><input id="deviceSearch" placeholder="Buscar fabricante ou modelo..." oninput="renderDevices()"></div>
-        <div id="deviceList" class="device-list"></div>
-        <p class="footnote">As resoluções da biblioteca são referências de modelos. A aplicação depende do hardware Android e do modo selecionado.</p>
-      </section>
-      <section id="page-resolutions" class="page">
-        <div class="eyebrow">PRESET COLLECTION / 03</div><h1>Resoluções<br><span>predefinidas.</span></h1><p class="muted intro">Selecione uma dimensão e defina como ela será ajustada à tela.</p>
-        <div class="filter-row"><button class="filter active" onclick="filterPresets('all',this)">TODAS</button><button class="filter" onclick="filterPresets('low',this)">LOW</button><button class="filter" onclick="filterPresets('wide',this)">WIDE</button></div>
-        <div id="allPresets" class="resolution-list"></div>
-        <button class="outline-wide" onclick="showPage('studio')">＋ CRIAR RESOLUÇÃO PERSONALIZADA</button>
-      </section>
-      <section id="page-studio" class="page">
-        <div class="eyebrow">PRECISION CONFIGURATION / 04</div><h1>Resolution<br><span>Studio.</span></h1><p class="muted intro">Defina largura, altura e comportamento da proporção.</p>
-        <div class="studio-panel">
-          <div class="field-row"><label>LARGURA<input id="widthInput" type="number" inputmode="numeric" value="1280"></label><label>ALTURA<input id="heightInput" type="number" inputmode="numeric" value="720"></label></div>
-          <label class="field-label">DPI <span class="muted">(opcional · deixe vazio para preservar)</span><input id="dpiInput" type="number" inputmode="numeric" placeholder="DPI atual"></label>
-          <div class="ratio-row"><span>PROPORÇÃO CALCULADA</span><b id="ratioValue">16:9</b></div>
-          <div class="mode-heading">MODO DE AJUSTE</div>
-          <div class="mode-options"><label class="mode-option selected"><input type="radio" name="fitMode" value="fit" checked><b>FIT</b><span>Preserva a proporção nativa e reduz o risco de distorção.</span></label><label class="mode-option"><input type="radio" name="fitMode" value="exact"><b>EXACT</b><span>Aplica exatamente as dimensões informadas.</span></label></div>
-          <div class="preview-box"><div class="preview-phone"><div class="preview-screen" id="previewScreen"><span id="previewText">1280 × 720</span></div></div><div><b>Pré-visualização</b><span>Representação da proporção selecionada.</span></div></div>
-          <div class="save-profile-row"><button onclick="saveBubbleProfile(true)">SALVAR COMO LOW</button><button onclick="saveBubbleProfile(false)">SALVAR COMO HIGH</button></div>
+        <div class="section-heading">
+          <div><span class="eyebrow">QUICK ACCESS</span><h2>Biblioteca rápida</h2></div>
+          <button class="text-link" onclick="showPage('resolutions')" aria-label="Ver todas as resoluções">VER TODAS ↗</button>
         </div>
-        <button class="primary-action full" onclick="applyStudio()"><span class="action-icon">↗</span><span><b>APLICAR CONFIGURAÇÃO</b><small>Enviar dimensões ao Android</small></span></button>
-      </section>
-      <section id="page-settings" class="page">
-        <div class="eyebrow">PREFERENCES / 05</div><h1>Configurações<br><span>do sistema.</span></h1>
-        <div class="settings-group"><div class="settings-title">CONEXÃO</div><div class="setting-row"><div><b>Shizuku</b><span id="shizukuStatus">Verificando conexão…</span></div><button class="small-button" onclick="requestShizuku()">CONECTAR</button></div></div>
-        <div class="settings-group"><div class="settings-title">CONTROLE FLUTUANTE</div><div class="setting-row"><div><b>Permissão de sobreposição</b><span>Necessária para exibir a bolha sobre outros apps.</span></div><button class="small-button" onclick="openOverlaySettings()">CONFIGURAR</button></div><div class="setting-row"><div><b>Bolha flutuante</b><span>Ativar ou desativar o controle rápido.</span></div><label class="switch"><input type="checkbox" id="bubbleToggleSettings" onchange="toggleBubble(this.checked)"><span></span></label></div></div>
-        <div class="settings-group"><div class="settings-title">SEGURANÇA DA TELA</div><button class="setting-button" onclick="captureOriginal()">SALVAR CONFIGURAÇÃO ORIGINAL</button><button class="setting-button danger" onclick="restoreOriginal()">RESTAURAR CONFIGURAÇÃO ORIGINAL</button></div>
-        <p class="footnote">Bai Sheng altera a resolução lógica do display por meio do Shizuku. A resposta visual de cada jogo pode variar conforme sua própria adaptação de tela.</p>
-      </section>
-    </main>
-    
-    <!-- PÁGINA EXTRAS (Apenas Sensibilidade) -->
-    
-
-    
-    
-
-    
-    <section id="page-extras" class="page" style="padding: 16px; padding-bottom: 120px;">
-      <div class="settings-group" style="margin-top: 20px; background: #1e2433; border-radius: 16px; padding: 20px;">
-        <div style="font-weight: bold; color: #5b8df5; margin-bottom: 8px;">SENSIBILIDADE X / Y</div>
-        <p style="font-size: 12px; opacity: 0.7; margin-bottom: 24px; color: #fff;">
-          Ajuste a precisão. O eixo Y é naturalmente mais pesado para controle de recuo.
-        </p>
-        
-        <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 20px;">
-          <label style="color: #fff; font-weight: bold; width: 20px;">X</label>
-          <input type="range" id="sensX" min="0.5" max="4" step="0.1" value="1.4" style="flex: 1; accent-color: #5b8df5;">
-          <span id="sensXVal" style="color: #fff; width: 30px; text-align: right; font-weight: bold;">1.4</span>
-        </div>
-
-        <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 24px;">
-          <label style="color: #fff; font-weight: bold; width: 20px;">Y</label>
-          <input type="range" id="sensY" min="0.5" max="4" step="0.1" value="1.7" style="flex: 1; accent-color: #5b8df5;">
-          <span id="sensYVal" style="color: #fff; width: 30px; text-align: right; font-weight: bold;">1.7</span>
-        </div>
-
-        <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #333; padding-top: 20px;">
-          <div style="color: #fff;">
-            <b>Ativar Overlay</b><br>
-            <span style="font-size: 12px; opacity: 0.7;">Aplica a sensibilidade no jogo.</span>
-          </div>
+        <div id="quickPresets" class="preset-grid" role="list" aria-label="Presets rápidos"></div>
+        <div class="bubble-card">
+          <div class="bubble-symbol" aria-hidden="true">◉</div>
+          <div class="bubble-copy"><b>Bolha flutuante</b><span>Acesse os perfis sem voltar à tela inicial.</span></div>
           <label class="switch">
-            <input type="checkbox" id="overlayToggle" onchange="toggleSensitivityOverlay(this.checked)">
+            <input type="checkbox" id="bubbleToggle" onchange="toggleBubble(this.checked)" aria-label="Alternar bolha flutuante">
             <span></span>
           </label>
         </div>
-        <p id="overlaySensStatus" style="margin-top: 16px; font-size: 13px; color: #5b8df5; text-align: center; font-weight: bold;"></p>
-      </div>
-    </section>
+      </section>
 
-    <nav class="bottom-nav"><button class="nav-item active" data-page="home" onclick="showPage('home')"><span>⌂</span>INÍCIO</button><button class="nav-item" data-page="devices" onclick="showPage('devices')"><span>▣</span>DISPOSITIVOS</button><button class="nav-item" data-page="resolutions" onclick="showPage('resolutions')"><span>▦</span>RESOLUÇÕES</button><button class="nav-item" data-page="settings" onclick="showPage('settings')"><span>⚙</span>AJUSTES</button>
-      <button class="nav-item" data-page="extras" onclick="showPage('extras')"><span>🛠</span>EXTRAS</button></nav>
+      <!-- ─── DEVICES ───────────────────────────────────── -->
+      <section id="page-devices" class="page" role="region" aria-label="Biblioteca de dispositivos">
+        <div class="eyebrow">DEVICE LIBRARY / 02</div><h1>Biblioteca de<br><span>dispositivos.</span></h1><p class="muted intro">Referências de resolução por fabricante e modelo.</p>
+        <div class="search-wrap">
+          <span aria-hidden="true">⌕</span>
+          <input id="deviceSearch" placeholder="Buscar fabricante ou modelo..." oninput="renderDevices()" aria-label="Buscar dispositivo" role="searchbox">
+        </div>
+        <div id="deviceList" class="device-list" role="list" aria-label="Lista de dispositivos"></div>
+        <p class="footnote">As resoluções da biblioteca são referências de modelos. A aplicação depende do hardware Android e do modo selecionado.</p>
+      </section>
+
+      <!-- ─── RESOLUTIONS ───────────────────────────────── -->
+      <section id="page-resolutions" class="page" role="region" aria-label="Coleção de resoluções predefinidas">
+        <div class="eyebrow">PRESET COLLECTION / 03</div><h1>Resoluções<br><span>predefinidas.</span></h1><p class="muted intro">Selecione uma dimensão e defina como ela será ajustada à tela.</p>
+        <div class="filter-row" role="tablist" aria-label="Filtrar resoluções">
+          <button class="filter active" onclick="filterPresets('all',this)" role="tab" aria-selected="true">TODAS</button>
+          <button class="filter" onclick="filterPresets('low',this)" role="tab" aria-selected="false">LOW</button>
+          <button class="filter" onclick="filterPresets('wide',this)" role="tab" aria-selected="false">WIDE</button>
+        </div>
+        <div id="allPresets" class="resolution-list" role="list" aria-label="Todas as resoluções"></div>
+        <button class="outline-wide" onclick="showPage('studio')" aria-label="Criar resolução personalizada">＋ CRIAR RESOLUÇÃO PERSONALIZADA</button>
+      </section>
+
+      <!-- ─── STUDIO ────────────────────────────────────── -->
+      <section id="page-studio" class="page" role="region" aria-label="Resolution Studio — Configuração precisa">
+        <div class="eyebrow">PRECISION CONFIGURATION / 04</div><h1>Resolution<br><span>Studio.</span></h1><p class="muted intro">Defina largura, altura e comportamento da proporção.</p>
+        <div class="studio-panel">
+          <div class="field-row">
+            <label>Largura<input id="widthInput" type="number" inputmode="numeric" value="1280" aria-label="Largura em pixels"></label>
+            <label>Altura<input id="heightInput" type="number" inputmode="numeric" value="720" aria-label="Altura em pixels"></label>
+          </div>
+          <label class="field-label">DPI <span class="muted">(opcional · deixe vazio para preservar)</span><input id="dpiInput" type="number" inputmode="numeric" placeholder="DPI atual" aria-label="Densidade de pixels (opcional)"></label>
+          <div class="ratio-row"><span>PROPORÇÃO CALCULADA</span><b id="ratioValue">16:9</b></div>
+          <div class="mode-heading">MODO DE AJUSTE</div>
+          <div class="mode-options" role="radiogroup" aria-label="Modo de ajuste">
+            <label class="mode-option selected">
+              <input type="radio" name="fitMode" value="fit" checked aria-label="FIT — preserva proporção nativa">
+              <b>FIT</b><span>Preserva a proporção nativa e reduz o risco de distorção.</span>
+            </label>
+            <label class="mode-option">
+              <input type="radio" name="fitMode" value="exact" aria-label="EXACT — aplica dimensões exatas">
+              <b>EXACT</b><span>Aplica exatamente as dimensões informadas.</span>
+            </label>
+          </div>
+          <div class="preview-box">
+            <div class="preview-phone">
+              <div class="preview-screen" id="previewScreen" aria-hidden="true"><span id="previewText">1280 × 720</span></div>
+            </div>
+            <div><b>Pré-visualização</b><span>Representação da proporção selecionada.</span></div>
+          </div>
+          <div class="save-profile-row">
+            <button onclick="saveBubbleProfile(true)" aria-label="Salvar como perfil LOW">SALVAR COMO LOW</button>
+            <button onclick="saveBubbleProfile(false)" aria-label="Salvar como perfil HIGH">SALVAR COMO HIGH</button>
+          </div>
+        </div>
+        <button class="primary-action full" onclick="applyStudio()" aria-label="Aplicar configuração do Studio">
+          <span class="action-icon" aria-hidden="true">↗</span>
+          <span><b>APLICAR CONFIGURAÇÃO</b><small>Enviar dimensões ao Android</small></span>
+        </button>
+      </section>
+
+      <!-- ─── SETTINGS ──────────────────────────────────── -->
+      <section id="page-settings" class="page" role="region" aria-label="Configurações do sistema">
+        <div class="eyebrow">PREFERENCES / 05</div><h1>Configurações<br><span>do sistema.</span></h1>
+        <div class="settings-group">
+          <div class="settings-title">CONEXÃO</div>
+          <div class="setting-row">
+            <div><b>Shizuku</b><span id="shizukuStatus">Verificando conexão…</span></div>
+            <button class="small-button" onclick="requestShizuku()" aria-label="Conectar ao Shizuku">CONECTAR</button>
+          </div>
+        </div>
+        <div class="settings-group">
+          <div class="settings-title">CONTROLE FLUTUANTE</div>
+          <div class="setting-row">
+            <div><b>Permissão de sobreposição</b><span>Necessária para exibir a bolha sobre outros apps.</span></div>
+            <button class="small-button" onclick="openOverlaySettings()" aria-label="Abrir configurações de sobreposição">CONFIGURAR</button>
+          </div>
+          <div class="setting-row">
+            <div><b>Bolha flutuante</b><span>Ativar ou desativar o controle rápido.</span></div>
+            <label class="switch">
+              <input type="checkbox" id="bubbleToggleSettings" onchange="toggleBubble(this.checked)" aria-label="Alternar bolha flutuante">
+              <span></span>
+            </label>
+          </div>
+        </div>
+        <div class="settings-group">
+          <div class="settings-title">SEGURANÇA DA TELA</div>
+          <button class="setting-button" onclick="captureOriginal()" aria-label="Salvar configuração original">SALVAR CONFIGURAÇÃO ORIGINAL</button>
+          <button class="setting-button danger" onclick="restoreOriginal()" aria-label="Restaurar configuração original">RESTAURAR CONFIGURAÇÃO ORIGINAL</button>
+        </div>
+        <p class="footnote">Bai Sheng altera a resolução lógica do display por meio do Shizuku. A resposta visual de cada jogo pode variar conforme sua própria adaptação de tela.</p>
+      </section>
+
+      <!-- ─── EXTRAS (Sensibilidade) ────────────────────── -->
+      <section id="page-extras" class="page" role="region" aria-label="Extras — Sensibilidade X/Y">
+        <div class="eyebrow">EXTRAS / 06</div><h1>Sensibilidade<br><span>X / Y.</span></h1>
+        <p class="muted intro">Ajuste a precisão dos eixos. O eixo Y é naturalmente mais pesado para controle de recuo.</p>
+
+        <div class="settings-group" style="background: #1e2433; border-radius: 16px; padding: 20px;">
+          <div style="font-weight: bold; color: #5b8df5; margin-bottom: 8px;">SENSIBILIDADE X / Y</div>
+
+          <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 20px;">
+            <label style="color: #fff; font-weight: bold; width: 20px;" for="sensX">X</label>
+            <input type="range" id="sensX" min="0.5" max="4" step="0.1" value="1.4" style="flex: 1; accent-color: #5b8df5;" aria-label="Sensibilidade do eixo X" aria-valuemin="0.5" aria-valuemax="4" aria-valuenow="1.4">
+            <span id="sensXVal" style="color: #fff; width: 30px; text-align: right; font-weight: bold;" aria-live="polite">1.4</span>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 24px;">
+            <label style="color: #fff; font-weight: bold; width: 20px;" for="sensY">Y</label>
+            <input type="range" id="sensY" min="0.5" max="4" step="0.1" value="1.7" style="flex: 1; accent-color: #5b8df5;" aria-label="Sensibilidade do eixo Y" aria-valuemin="0.5" aria-valuemax="4" aria-valuenow="1.7">
+            <span id="sensYVal" style="color: #fff; width: 30px; text-align: right; font-weight: bold;" aria-live="polite">1.7</span>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #333; padding-top: 20px;">
+            <div style="color: #fff;">
+              <b>Ativar Overlay</b><br>
+              <span style="font-size: 12px; opacity: 0.7;">Aplica a sensibilidade no jogo via bolha flutuante.</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="overlayToggle" onchange="toggleSensitivityOverlay(this.checked)" aria-label="Alternar overlay de sensibilidade">
+              <span></span>
+            </label>
+          </div>
+          <p id="overlaySensStatus" style="margin-top: 16px; font-size: 13px; color: #5b8df5; text-align: center; font-weight: bold;" aria-live="polite"></p>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" role="navigation" aria-label="Navegação principal">
+      <button class="nav-item active" data-page="home" onclick="showPage('home')" aria-label="Início" aria-current="page"><span aria-hidden="true">⌂</span>INÍCIO</button>
+      <button class="nav-item" data-page="devices" onclick="showPage('devices')" aria-label="Dispositivos"><span aria-hidden="true">▣</span>DISPOSITIVOS</button>
+      <button class="nav-item" data-page="resolutions" onclick="showPage('resolutions')" aria-label="Resoluções"><span aria-hidden="true">▦</span>RESOLUÇÕES</button>
+      <button class="nav-item" data-page="settings" onclick="showPage('settings')" aria-label="Ajustes"><span aria-hidden="true">⚙</span>AJUSTES</button>
+      <button class="nav-item" data-page="extras" onclick="showPage('extras')" aria-label="Extras"><span aria-hidden="true">🛠</span>EXTRAS</button>
+    </nav>
   </div>
-  <div id="toast" class="toast"></div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast" role="alert" aria-live="assertive"></div>
+
   <script src="app.js"></script>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 </body></html>
