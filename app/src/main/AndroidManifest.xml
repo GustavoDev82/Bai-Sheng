@@ -1,4 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -9,19 +11,25 @@
         android:hardwareAccelerated="true"
         android:label="Bai Sheng"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar"
-        android:icon=\"@mipmap/ic_launcher\"
-        android:roundIcon=\"@mipmap/ic_launcher_round\">
+        android:theme="@style/BaiSheng.Splash"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:manageSpaceActivity=".MainActivity">
 
+        <!-- Splash Screen activity (API 31+) -->
         <activity
             android:name="com.grx.exclusive.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustPan"
+            android:accessibilityControl="none">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
+        <!-- Shizuku Provider -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
@@ -29,5 +37,15 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- Resolution Overlay Service -->
+        <service
+            android:name="com.grx.exclusive.overlay.ResolutionOverlayService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false" />
+
+        <!-- Sensitivity Overlay is managed as a View overlay, no separate service needed -->
+
     </application>
+
 </manifest>
