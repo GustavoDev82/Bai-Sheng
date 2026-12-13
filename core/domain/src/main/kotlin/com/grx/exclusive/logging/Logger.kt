@@ -47,10 +47,10 @@ object Logger {
 
         val fullTag = "$TAG_PREFIX/${tag ?: defaultTag()}"
         when (level) {
-            Level.DEBUG   -> android.util.Log.d(fullTag, msg)
-            Level.INFO    -> android.util.Log.i(fullTag, msg)
-            Level.WARN    -> android.util.Log.w(fullTag, msg)
-            Level.ERROR   -> android.util.Log.e(fullTag, msg)
+            Level.DEBUG   -> logD(fullTag, msg)
+            Level.INFO    -> logI(fullTag, msg)
+            Level.WARN    -> logW(fullTag, msg)
+            Level.ERROR   -> logE(fullTag, msg)
         }
     }
 
@@ -64,5 +64,23 @@ object Logger {
                 .takeIf { it.length <= 23 }
                 ?: className.take(20)
         } else TAG_PREFIX
+    }
+}
+
+private fun logV(tag: String, msg: String, tr: Throwable? = null) = emitLog("V", tag, msg, tr)
+private fun logD(tag: String, msg: String, tr: Throwable? = null) = emitLog("D", tag, msg, tr)
+private fun logI(tag: String, msg: String, tr: Throwable? = null) = emitLog("I", tag, msg, tr)
+private fun logW(tag: String, msg: String, tr: Throwable? = null) = emitLog("W", tag, msg, tr)
+private fun logE(tag: String, msg: String, tr: Throwable? = null) = emitLog("E", tag, msg, tr)
+private fun logWTF(tag: String, msg: String, tr: Throwable? = null) = emitLog("WTF", tag, msg, tr)
+
+private fun emitLog(level: String, tag: String, msg: String, tr: Throwable? = null) {
+    val line = "[$level/$tag] $msg"
+    if (level == "E" || level == "W" || level == "WTF") {
+        System.err.println(line)
+        tr?.printStackTrace(System.err)
+    } else {
+        println(line)
+        tr?.printStackTrace(System.out)
     }
 }
