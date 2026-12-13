@@ -64,7 +64,6 @@ class SensitivityOverlayController(
     @Volatile var touchAreaVisible: Boolean = false
         private set
     @Volatile var injectionEnabled: Boolean = true
-        private set
 
     @Volatile private var bsseConfig: BSSEConfig = BSSEConfig.default().copy(
         sensitivityX = sensitivityX,
@@ -592,6 +591,18 @@ class SensitivityOverlayController(
                 injector.injectTouch(action, x, y, downTime, now)
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /**
+     * Atualiza os parametros de ajuste fino (anti-tremor e precisao).
+     */
+    fun updateTuning(antiTremor: Float, precision: Float) {
+        if (antiTremor.isFinite()) {
+            this.antiTremor = antiTremor.coerceIn(0f, 0.85f)
+        }
+        if (precision.isFinite()) {
+            this.precision = precision.coerceIn(0.20f, 2.00f)
         }
     }
 
