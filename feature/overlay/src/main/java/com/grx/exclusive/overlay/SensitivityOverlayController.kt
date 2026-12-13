@@ -19,8 +19,12 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import com.grx.exclusive.bsse.BSSEConfig
+import com.grx.exclusive.bsse.BSSEEngine
+import com.grx.exclusive.bsse.BSSEInput
 import com.grx.exclusive.bsse.PrecisionAccumulator
 import com.grx.exclusive.shizuku.ShizukuBridge
+import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.math.hypot
@@ -28,8 +32,8 @@ import kotlin.math.hypot
 /**
  * Controlador da bolha de sensibilidade.
  *
- * Quando ativada, processa os deltas de toque através do motor BSSE
- * e injeta eventos corrigidos via Shizuku [IInputInjector].
+ * Quando ativada, processa os deltas de toque atraves do motor BSSE
+ * e injeta eventos corrigidos via Shizuku.
  */
 class SensitivityOverlayController(
     private val context: Context
@@ -62,6 +66,12 @@ class SensitivityOverlayController(
     @Volatile var injectionEnabled: Boolean = true
         private set
 
+    @Volatile private var bsseConfig: BSSEConfig = BSSEConfig.default().copy(
+        sensitivityX = sensitivityX,
+        sensitivityY = sensitivityY
+    )
+    @Volatile private var bsseEngine: BSSEEngine = BSSEEngine(bsseConfig)
+
     private var smoothedDx = 0f
     private var smoothedDy = 0f
     private var mappedX = 0f
@@ -71,6 +81,10 @@ class SensitivityOverlayController(
 
     private val accumulatorX = PrecisionAccumulator()
     private val accumulatorY = PrecisionAccumulator()
+
+    @Volatile
+    var isActive: Boolean = false
+        private set
 
     private fun resetPcGesture() {
         smoothedDx = 0f
@@ -115,13 +129,16 @@ class SensitivityOverlayController(
         return Triple(filtered, step, nextCoord)
     }
 
-/** Se a bolha está ativa (overlay visível e injetor funcionando). */
-    @Volatile
-    var isActive: Boolean = false
-        private set
+    private fun dp(value: Int): Int =
+        (value * appContext.resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
-    private fun dp(value: Int): Int {
-        return (value * appContext.resources.displayMetrics.density).toInt()
+    private fun baseOverlayFlags(touchable: Boolean = true): Int {
+        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        if (!touchable) {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        return flags
     }
 
     /**
@@ -129,67 +146,31 @@ class SensitivityOverlayController(
      */
     @SuppressLint("ClickableViewAccessibility")
     fun enable(): Boolean {
-        if (bubble != null) return true
+        if (bubbleView != null) return true
         if (!Settings.canDrawOverlays(appContext)) return false
 
-        // Garante que o Shizuku esteja conectado para injeção
         if (!ShizukuBridge.isConnected()) {
             return false
         }
 
-        // Reconecta o injetor se necessário
         ShizukuBridge.bindInputInjector()
 
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return createBubble()
         }
 
-        val step = (acc.whole.toDouble() + acc.remainder).toFloat()
-        val margin = 48f
-        var nextCoord = coord + step
-
-        if (nextCoord <= minBound + margin || nextCoord >= maxBound - margin) {
-            nextCoord = centerReset.coerceIn(minBound + margin, maxBound - margin)
-        } else {
-            nextCoord = nextCoord.coerceIn(minBound, maxBound)
-        }
-
-        return Triple(filtered, step, nextCoord)
-    }
-
-    private fun dp(value: Int): Int =
-        (value * appContext.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-
-    private fun baseOverlayFlags(touchable: Boolean = true): Int {
-        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        flags = if (touchable) {
-            flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-        } else {
-            flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
-        return flags
-    }
-
-    fun enable(): Boolean {
-        if (!Settings.canDrawOverlays(appContext)) return false
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            return ensureBubbleCreated()
-        }
-        val task = FutureTask { ensureBubbleCreated() }
+        val task = FutureTask<Boolean> { createBubble() }
         mainHandler.post(task)
         return try {
             task.get(3, TimeUnit.SECONDS)
         } catch (_: Exception) {
-            task.cancel(false)
             false
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun ensureBubbleCreated(): Boolean {
+    private fun createBubble(): Boolean {
         if (bubbleView != null) return true
-        if (!Settings.canDrawOverlays(appContext)) return false
 
         val size = dp(52)
         val params = WindowManager.LayoutParams(
@@ -201,91 +182,57 @@ class SensitivityOverlayController(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(16)
-            y = dp(180)
+            y = dp(140)
         }
 
-        val bubble = TextView(appContext).apply {
+        val view = TextView(appContext).apply {
             text = "BS"
-            textSize = 13f
-            setTextColor(Color.WHITE)
+            textSize = 14f
             gravity = Gravity.CENTER
-            elevation = dp(10).toFloat()
+            setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#126FE5"))
-                setStroke(dp(2), Color.parseColor("#80C8FF"))
+                setColor(Color.parseColor("#E6134E96"))
+                setStroke(dp(2), Color.parseColor("#7CC4FF"))
             }
+            elevation = dp(10).toFloat()
         }
 
-            // Estado do touch
-            var downRawX = 0f
-            var downRawY = 0f
-            var startX = 0
-            var startY = 0
-            var isDragging = false
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        var downTimeMs = 0L
+        var movedBeyondSlop = false
 
-            setOnTouchListener { touchedView, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downRawX = event.rawX
-                        downRawY = event.rawY
-                        startX = params.x
-                        startY = params.y
-                        isDragging = false
-                        true
-                    }
+        view.setOnTouchListener { v, event ->
+            val metrics = appContext.resources.displayMetrics
+            val maxX = (metrics.widthPixels - size).coerceAtLeast(0)
+            val maxY = (metrics.heightPixels - size).coerceAtLeast(0)
 
-                    MotionEvent.ACTION_MOVE -> {
-                        val deltaX = event.rawX - downRawX
-                        val deltaY = event.rawY - downRawY
-
-                        // Se o movimento for grande (> 5px), é drag, não touch
-                        if (kotlin.math.abs(deltaX) > 5 || kotlin.math.abs(deltaY) > 5) {
-                            isDragging = true
-                        }
-
-                        // Drag: move a bolha
-                        val metrics = appContext.resources.displayMetrics
-                        val maxX = (metrics.widthPixels - size).coerceAtLeast(0)
-                        val maxY = (metrics.heightPixels - size).coerceAtLeast(0)
-
-                        params.x = (startX - deltaX.toInt()).coerceIn(0, maxX)
-                        params.y = (startY + deltaY.toInt()).coerceIn(0, maxY)
-
-                        try {
-                            windowManager.updateViewLayout(touchedView, params)
-                        } catch (_: Exception) {
-                            return@setOnTouchListener false
-                        }
-
-                        // Se NÃO estiver arrastando, injeta o toque compensado pelo BSSE
-                        if (!isDragging) {
-                            injectCompensatedTouch(deltaX, deltaY, event.downTime, event.eventTime)
-                        }
-
-                        true
-                    }
-
-                    MotionEvent.ACTION_UP,
-                    MotionEvent.ACTION_CANCEL -> {
-                        // Reset estado após soltar
-                        isDragging = false
-true
-                    }
-
-                    else -> true
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    downTimeMs = System.currentTimeMillis()
+                    movedBeyondSlop = false
+                    true
                 }
+
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downRawX).toInt()
                     val dy = (event.rawY - downRawY).toInt()
                     if (hypot(dx.toFloat(), dy.toFloat()) > touchSlop) {
                         movedBeyondSlop = true
                     }
-                    params.x = (initialX + dx).coerceIn(0, maxX)
-                    params.y = (initialY + dy).coerceIn(0, maxY)
+                    params.x = (startX + dx).coerceIn(0, maxX)
+                    params.y = (startY + dy).coerceIn(0, maxY)
                     safeUpdateView(v, params)
                     true
                 }
+
                 MotionEvent.ACTION_UP -> {
                     val elapsed = System.currentTimeMillis() - downTimeMs
                     if (!movedBeyondSlop) {
@@ -297,6 +244,7 @@ true
                     }
                     true
                 }
+
                 MotionEvent.ACTION_CANCEL -> true
                 else -> false
             }
@@ -304,18 +252,20 @@ true
 
         return try {
             windowManager.addView(view, params)
-            bubble = view
+            bubbleView = view
+            bubbleParams = params
             isActive = true
             true
         } catch (_: Exception) {
-            bubble = null
+            bubbleView = null
+            bubbleParams = null
             isActive = false
             false
         }
     }
 
     /**
-     * Processa o delta de toque através do motor BSSE e injeta no sistema.
+     * Processa o delta de toque atraves do motor BSSE e injeta no sistema.
      */
     private fun injectCompensatedTouch(
         deltaX: Float,
@@ -323,170 +273,189 @@ true
         downTime: Long,
         eventTime: Long
     ) {
+        if (!injectionEnabled) return
         val injector = ShizukuBridge.getInputInjector() ?: return
 
-        // Cria input BSSE com os deltas brutos
         val bsseInput = BSSEInput(
             deltaInputUnitsX = deltaX.toDouble(),
             deltaInputUnitsY = deltaY.toDouble()
         )
-
-        // Processa através do motor BSSE
         val output = bsseEngine.process(bsseInput)
 
-        // Injeta cada eixo separadamente como evento de toque
         try {
             injector.injectTouch(
-                MotionEvent.ACTION_DOWN.value,
+                MotionEvent.ACTION_DOWN,
                 output.x.distanceMillimeters.toFloat(),
                 output.y.distanceMillimeters.toFloat(),
                 downTime,
                 eventTime
             )
             injector.injectTouch(
-                MotionEvent.ACTION_MOVE.value,
+                MotionEvent.ACTION_MOVE,
                 output.x.distanceMillimeters.toFloat(),
                 output.y.distanceMillimeters.toFloat(),
                 downTime,
                 eventTime
             )
             injector.injectTouch(
-                MotionEvent.ACTION_UP.value,
+                MotionEvent.ACTION_UP,
                 output.x.distanceMillimeters.toFloat(),
                 output.y.distanceMillimeters.toFloat(),
                 downTime,
                 eventTime
             )
-        } catch (e: Exception) {
-            // Falha na injeção — ignora silenciosamente para não travar o touch
+        } catch (_: Exception) {
+            // Falha na injecao ignorada para nao travar o touch
         }
     }
 
     /**
-     * Desativa o overlay e remove a bolha.
+     * Desativa o overlay e remove bolha, painel e area de toques.
      */
     fun disable() {
-        val removeBubble = Runnable {
-            val current = bubble
-            bubble = null
-
-        val panelWidth = dp(296)
-        val params = WindowManager.LayoutParams(
-            panelWidth,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            baseOverlayFlags(touchable = true),
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(76)
-            y = dp(120)
-        }
-
-        val root = LinearLayout(appContext).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            elevation = dp(14).toFloat()
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#E60D1625"))
-                setStroke(dp(1), Color.parseColor("#2B4C74"))
+        val removeAll = Runnable {
+            bubbleView?.let {
+                try {
+                    windowManager.removeView(it)
+                } catch (_: Exception) {
+                }
             }
-
+            bubbleView = null
+            bubbleParams = null
+            removePanel()
+            removeTouchArea()
             isActive = false
         }
+        if (Looper.myLooper() == Looper.getMainLooper()) removeAll.run() else mainHandler.post(removeAll)
+    }
 
-        val title = TextView(appContext).apply {
-            text = "BAI SHENG · CONTROLE X/Y"
-            textSize = 11f
-            setTextColor(Color.parseColor("#63B4FF"))
+    fun togglePanel() {
+        if (panelView != null) {
+            removePanel()
+            return
         }
-        root.addView(title)
+        if (!Settings.canDrawOverlays(appContext)) return
 
-        fun addSlider(
-            labelText: String,
-            initial: Int,
-            max: Int,
-            formatter: (Int) -> String,
-            onChange: (Int) -> Unit
-        ) {
-            val label = TextView(appContext).apply {
-                text = "$labelText: ${formatter(initial)}"
+        val showPanel = Runnable {
+            if (panelView != null) return@Runnable
+
+            val panelWidth = dp(296)
+            val params = WindowManager.LayoutParams(
+                panelWidth,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                baseOverlayFlags(touchable = true),
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = dp(76)
+                y = dp(120)
+            }
+
+            val root = LinearLayout(appContext).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                elevation = dp(14).toFloat()
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(Color.parseColor("#E60D1625"))
+                    setStroke(dp(1), Color.parseColor("#2B4C74"))
+                }
+            }
+
+            val title = TextView(appContext).apply {
+                text = "BAI SHENG - CONTROLE X/Y"
                 textSize = 11f
-                setTextColor(Color.parseColor("#F3F7FF"))
-                setPadding(0, dp(10), 0, dp(4))
+                setTextColor(Color.parseColor("#63B4FF"))
             }
-            val seek = SeekBar(appContext).apply {
-                this.max = max
-                progress = initial
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progressValue: Int, fromUser: Boolean) {
-                        label.text = "$labelText: ${formatter(progressValue)}"
-                        onChange(progressValue)
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-                })
+            root.addView(title)
+
+            fun addSlider(
+                labelText: String,
+                initial: Int,
+                max: Int,
+                formatter: (Int) -> String,
+                onChange: (Int) -> Unit
+            ) {
+                val label = TextView(appContext).apply {
+                    text = "$labelText: ${formatter(initial)}"
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#F3F7FF"))
+                    setPadding(0, dp(10), 0, dp(4))
+                }
+                val seek = SeekBar(appContext).apply {
+                    this.max = max
+                    progress = initial
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seekBar: SeekBar?, progressValue: Int, fromUser: Boolean) {
+                            label.text = "$labelText: ${formatter(progressValue)}"
+                            onChange(progressValue)
+                        }
+                        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                    })
+                }
+                root.addView(label)
+                root.addView(seek)
             }
-            root.addView(label)
-            root.addView(seek)
-        }
 
-        addSlider("Eixo X", (sensitivityX * 100).toInt().coerceIn(10, 300), 300, { "${it / 100f}x" }) {
-            sensitivityX = (it / 100f).coerceAtLeast(0.10f)
-        }
-        addSlider("Eixo Y", (sensitivityY * 100).toInt().coerceIn(10, 300), 300, { "${it / 100f}x" }) {
-            sensitivityY = (it / 100f).coerceAtLeast(0.10f)
-        }
-        addSlider("Anti-tremor", (antiTremor * 100).toInt().coerceIn(0, 85), 85, { "$it%" }) {
-            antiTremor = (it / 100f).coerceIn(0f, 0.85f)
-        }
-        addSlider("Precisão", (precision * 100).toInt().coerceIn(20, 200), 200, { "${it / 100f}" }) {
-            precision = (it / 100f).coerceIn(0.20f, 2.00f)
-        }
+            addSlider("Eixo X", (sensitivityX * 100).toInt().coerceIn(10, 300), 300, { "${it / 100f}x" }) {
+                updateSensitivity((it / 100f).coerceAtLeast(0.10f), sensitivityY)
+            }
+            addSlider("Eixo Y", (sensitivityY * 100).toInt().coerceIn(10, 300), 300, { "${it / 100f}x" }) {
+                updateSensitivity(sensitivityX, (it / 100f).coerceAtLeast(0.10f))
+            }
+            addSlider("Anti-tremor", (antiTremor * 100).toInt().coerceIn(0, 85), 85, { "$it%" }) {
+                antiTremor = (it / 100f).coerceIn(0f, 0.85f)
+            }
+            addSlider("Precisao", (precision * 100).toInt().coerceIn(20, 200), 200, { "${it / 100f}" }) {
+                precision = (it / 100f).coerceIn(0.20f, 2.00f)
+            }
 
-        val areaSwitch = Switch(appContext).apply {
-            text = "Área de toques"
-            isChecked = touchAreaVisible
-            setTextColor(Color.parseColor("#DCEAFF"))
-            setPadding(0, dp(12), 0, dp(6))
-            setOnCheckedChangeListener { _, checked ->
-                setTouchAreaVisible(checked)
+            val areaSwitch = Switch(appContext).apply {
+                text = "Area de toques"
+                isChecked = touchAreaVisible
+                setTextColor(Color.parseColor("#DCEAFF"))
+                setPadding(0, dp(12), 0, dp(6))
+                setOnCheckedChangeListener { _, checked ->
+                    setTouchAreaVisible(checked)
+                }
+            }
+            root.addView(areaSwitch)
+
+            val injectSwitch = Switch(appContext).apply {
+                text = "Injecao Shizuku"
+                isChecked = injectionEnabled
+                setTextColor(Color.parseColor("#DCEAFF"))
+                setPadding(0, dp(4), 0, dp(10))
+                setOnCheckedChangeListener { _, checked ->
+                    injectionEnabled = checked
+                }
+            }
+            root.addView(injectSwitch)
+
+            val closeBtn = Button(appContext).apply {
+                text = "Fechar painel"
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.parseColor("#176ED0"))
+                }
+                setOnClickListener { removePanel() }
+            }
+            root.addView(closeBtn)
+
+            try {
+                windowManager.addView(root, params)
+                panelView = root
+                panelParams = params
+            } catch (_: Exception) {
+                panelView = null
+                panelParams = null
             }
         }
-        root.addView(areaSwitch)
-
-        val injectSwitch = Switch(appContext).apply {
-            text = "Injeção Shizuku"
-            isChecked = injectionEnabled
-            setTextColor(Color.parseColor("#DCEAFF"))
-            setPadding(0, dp(4), 0, dp(10))
-            setOnCheckedChangeListener { _, checked ->
-                injectionEnabled = checked
-            }
-        }
-        root.addView(injectSwitch)
-
-        val closeBtn = Button(appContext).apply {
-            text = "Fechar painel"
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#176ED0"))
-            }
-            setOnClickListener { removePanel() }
-        }
-        root.addView(closeBtn)
-
-        try {
-            windowManager.addView(root, params)
-            panelView = root
-            panelParams = params
-        } catch (_: Exception) {
-            panelView = null
-            panelParams = null
-        }
+        if (Looper.myLooper() == Looper.getMainLooper()) showPanel.run() else mainHandler.post(showPanel)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -514,7 +483,7 @@ true
             }
 
             val areaBox = TextView(appContext).apply {
-                text = "ÁREA DE TOQUES"
+                text = "AREA DE TOQUES"
                 textSize = 10f
                 setTextColor(Color.parseColor("#80C8FF"))
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -627,20 +596,23 @@ true
     }
 
     /**
-     * Atualiza a sensibilidade X/Y e reconstrói o engine.
+     * Atualiza a sensibilidade X/Y e reconstroi o engine.
      */
     fun updateSensitivity(x: Float, y: Float) {
         if (x.isFinite()) sensitivityX = x.coerceAtLeast(0.1f)
         if (y.isFinite()) sensitivityY = y.coerceAtLeast(0.1f)
-virtualCpi = bsseConfig.virtualCpi,
+        val updatedConfig = bsseConfig.copy(
+            virtualCpi = bsseConfig.virtualCpi,
             targetCm360 = bsseConfig.targetCm360,
             sensitivityX = sensitivityX,
             sensitivityY = sensitivityY
         )
-}
+        bsseConfig = updatedConfig
+        bsseEngine = BSSEEngine(updatedConfig)
+    }
 
     /**
-     * Obtém a configuração atual do BSSE.
+     * Obtem a configuracao atual do BSSE.
      */
     fun getBsseConfig(): BSSEConfig = bsseConfig
 
