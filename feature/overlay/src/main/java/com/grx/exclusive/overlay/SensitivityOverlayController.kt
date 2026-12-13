@@ -1,5 +1,9 @@
 package com.grx.exclusive.overlay
 
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -35,6 +39,81 @@ import kotlin.math.hypot
  * Quando ativada, processa os deltas de toque atraves do motor BSSE
  * e injeta eventos corrigidos via Shizuku.
  */
+
+private class OneEuroFilter1D(
+    private val minCutoff: Double = 1.6,
+    private val beta: Double = 0.035,
+    private val dCutoff: Double = 1.0
+) {
+    private var prevValue: Double? = null
+    private var prevDerivative: Double = 0.0
+    private var lastTimestampNs: Long? = null
+
+    fun reset() {
+        prevValue = null
+        prevDerivative = 0.0
+        lastTimestampNs = null
+    }
+
+    fun filter(value: Double, timestampNs: Long): Double {
+        if (!value.isFinite()) return prevValue ?: 0.0
+
+        val prevTs = lastTimestampNs
+        lastTimestampNs = timestampNs
+        val xPrev = prevValue
+        if (prevTs == null || xPrev == null || timestampNs <= prevTs) {
+            prevValue = value
+            return value
+        }
+
+        val dt = ((timestampNs - prevTs).coerceAtLeast(1L)) / 1_000_000_000.0
+        val rawDerivative = (value - xPrev) / dt
+        val alphaD = smoothingAlpha(dt, dCutoff)
+        val dxHat = alphaD * rawDerivative + (1.0 - alphaD) * prevDerivative
+        prevDerivative = dxHat
+
+        val cutoff = minCutoff + beta * abs(dxHat)
+        val alpha = smoothingAlpha(dt, cutoff)
+        val xHat = alpha * value + (1.0 - alpha) * xPrev
+        prevValue = xHat
+        return xHat
+    }
+
+    private fun smoothingAlpha(dt: Double, cutoff: Double): Double {
+        val tau = 1.0 / (2.0 * PI * cutoff.coerceAtLeast(0.01))
+        return 1.0 / (1.0 + tau / dt)
+    }
+}
+
+private fun applyDirectionalSnap(
+    dx: Float,
+    dy: Float,
+    coneDegrees: Float = 18.0f,
+    crossAttenuation: Float = 0.25f
+): Pair<Float, Float> {
+    if (!dx.isFinite() || !dy.isFinite()) return 0f to 0f
+    val mag = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+    if (mag < 0.001f) return dx to dy
+
+    val angleDeg = (atan2(abs(dy).toDouble(), abs(dx).toDouble()) * 180.0 / PI).toFloat()
+    val cone = coneDegrees.coerceIn(1f, 40f)
+    val crossFactor = crossAttenuation.coerceIn(0f, 1f)
+
+    if (angleDeg <= cone) {
+        val weight = 1f - (angleDeg / cone)
+        val scaleY = 1f - weight * (1f - crossFactor)
+        return dx to (dy * scaleY)
+    }
+
+    if (angleDeg >= 90f - cone) {
+        val weight = 1f - ((90f - angleDeg) / cone)
+        val scaleX = 1f - weight * (1f - crossFactor)
+        return (dx * scaleX) to dy
+    }
+
+    return dx to dy
+}
+
 class SensitivityOverlayController(
     private val context: Context
 ) {
@@ -80,6 +159,8 @@ class SensitivityOverlayController(
 
     private val accumulatorX = PrecisionAccumulator()
     private val accumulatorY = PrecisionAccumulator()
+    private val oneEuroX = OneEuroFilter1D(minCutoff = 1.6, beta = 0.035, dCutoff = 1.0)
+    private val oneEuroY = OneEuroFilter1D(minCutoff = 1.6, beta = 0.035, dCutoff = 1.0)
 
     @Volatile
     var isActive: Boolean = false
@@ -90,6 +171,8 @@ class SensitivityOverlayController(
         smoothedDy = 0f
         accumulatorX.reset()
         accumulatorY.reset()
+        oneEuroX.reset()
+        oneEuroY.reset()
     }
 
     private fun applyPcAxisStep(
@@ -513,6 +596,10 @@ class SensitivityOverlayController(
                     MotionEvent.ACTION_MOVE -> {
                         val rawDx = event.rawX - lastX
                         val rawDy = event.rawY - lastY
+                        val (snappedDx, snappedDy) = applyDirectionalSnap(rawDx, rawDy)
+                        val nowNs = System.nanoTime()
+                        val filteredDx = oneEuroX.filter(snappedDx.toDouble(), nowNs).toFloat()
+                        val filteredDy = oneEuroY.filter(snappedDy.toDouble(), nowNs).toFloat()
                         lastX = event.rawX
                         lastY = event.rawY
 
@@ -521,7 +608,7 @@ class SensitivityOverlayController(
                         val maxH = metrics.heightPixels.toFloat()
 
                         val (nextSmoothedX, _, nextX) = applyPcAxisStep(
-                            rawDelta = rawDx,
+                            rawDelta = filteredDx,
                             prevSmoothed = smoothedDx,
                             gain = sensitivityX,
                             accumulator = accumulatorX,
@@ -531,7 +618,7 @@ class SensitivityOverlayController(
                             centerReset = maxW * 0.5f
                         )
                         val (nextSmoothedY, _, nextY) = applyPcAxisStep(
-                            rawDelta = rawDy,
+                            rawDelta = filteredDy,
                             prevSmoothed = smoothedDy,
                             gain = sensitivityY,
                             accumulator = accumulatorY,
