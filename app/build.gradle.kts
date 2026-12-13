@@ -15,7 +15,7 @@ android {
         versionName = "1.0.0"
 
         // Test configuration
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
