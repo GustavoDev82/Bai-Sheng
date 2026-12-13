@@ -88,8 +88,7 @@ private class OneEuroFilter1D(
 private fun applyDirectionalSnap(
     dx: Float,
     dy: Float,
-    coneDegrees: Float = 18.0f,
-    crossAttenuation: Float = 0.25f
+    coneDegrees: Float = 20.0f, crossAttenuation: Float = 0.20f
 ): Pair<Float, Float> {
     if (!dx.isFinite() || !dy.isFinite()) return 0f to 0f
     val mag = hypot(dx.toDouble(), dy.toDouble()).toFloat()
@@ -159,8 +158,8 @@ class SensitivityOverlayController(
 
     private val accumulatorX = PrecisionAccumulator()
     private val accumulatorY = PrecisionAccumulator()
-    private val oneEuroX = OneEuroFilter1D(minCutoff = 1.6, beta = 0.035, dCutoff = 1.0)
-    private val oneEuroY = OneEuroFilter1D(minCutoff = 1.6, beta = 0.035, dCutoff = 1.0)
+    private val oneEuroX = OneEuroFilter1D(minCutoff = 1.35, beta = 0.045, dCutoff = 1.0)
+    private val oneEuroY = OneEuroFilter1D(minCutoff = 1.35, beta = 0.045, dCutoff = 1.0)
 
     @Volatile
     var isActive: Boolean = false
@@ -596,7 +595,7 @@ class SensitivityOverlayController(
                     MotionEvent.ACTION_MOVE -> {
                         val rawDx = event.rawX - lastX
                         val rawDy = event.rawY - lastY
-                        val (snappedDx, snappedDy) = applyDirectionalSnap(rawDx, rawDy)
+                        val (snappedDx, snappedDy) = applyDirectionalSnap(rawDx, rawDy, coneDegrees = 20.0f, crossAttenuation = 0.20f)
                         val nowNs = System.nanoTime()
                         val filteredDx = oneEuroX.filter(snappedDx.toDouble(), nowNs).toFloat()
                         val filteredDy = oneEuroY.filter(snappedDy.toDouble(), nowNs).toFloat()
