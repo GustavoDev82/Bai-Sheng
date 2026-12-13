@@ -216,6 +216,18 @@ class MainActivity : Activity() {
             ctrl.updateSensitivity(x, y)
         }
 
+        @JavascriptInterface fun setSensitivityTuning(antiTremor: Float, precision: Float) {
+            SensitivitySetup.getOrCreate(this@MainActivity).updateTuning(antiTremor, precision)
+        }
+
+        @JavascriptInterface fun setTouchAreaVisible(visible: Boolean) {
+            SensitivitySetup.getOrCreate(this@MainActivity).setTouchAreaVisible(visible)
+        }
+
+        @JavascriptInterface fun setTouchInjectionEnabled(enabled: Boolean) {
+            SensitivitySetup.getOrCreate(this@MainActivity).injectionEnabled = enabled
+        }
+
         @JavascriptInterface
         fun enableSensitivityOverlay(): String {
             return try {

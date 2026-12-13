@@ -45,3 +45,7 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+-keep class com.grx.exclusive.shizuku.ResolutionUserService { *; }
+-keep class com.grx.exclusive.ipc.IResolutionService$Stub { *; }
+-keep class com.grx.exclusive.shizuku.InputInjectorService { *; }
+-keep class com.grx.exclusive.ipc.IInputInjector$Stub { *; }
