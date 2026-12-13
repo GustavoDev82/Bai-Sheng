@@ -11,8 +11,8 @@ class BSSEngineTest {
             BSSEConfig(
                 virtualCpi = 800.0,
                 targetCm360 = 20.0,
-                axisX = AxisCalibration(4.0, 0.05),
-                axisY = AxisCalibration(4.0, 0.05)
+                sensitivityX = 1.0f,
+                sensitivityY = 1.0f
             )
         )
     }
@@ -30,8 +30,8 @@ class BSSEngineTest {
     fun calculatesCm360Reference() {
         val config = BSSEConfig(
             800.0, 20.0,
-            AxisCalibration(4.0, 0.05),
-            AxisCalibration(4.0, 0.05)
+            4.0f,
+            4.0f
         )
         assertEquals(1.8, config.targetDegreesPerMillimeter, 1e-9)
     }
@@ -40,8 +40,8 @@ class BSSEngineTest {
     fun compensatesMeasuredAngularGain() {
         val config = BSSEConfig(
             800.0, 20.0,
-            AxisCalibration(4.0, 0.05),
-            AxisCalibration(4.0, 0.05)
+            4.0f,
+            4.0f
         )
 
         val result = ResolutionCompensation.calculate(
@@ -148,8 +148,8 @@ class BSSEngineTest {
             BSSEConfig(
                 800.0,
                 Double.MIN_VALUE,
-                AxisCalibration(4.0, 0.05),
-                AxisCalibration(4.0, 0.05)
+                4.0f,
+                4.0f
             )
         }
     }
@@ -177,8 +177,8 @@ class BSSEngineTest {
         val config = BSSEConfig(
             virtualCpi = 800.0,
             targetCm360 = 20.0,
-            axisX = AxisCalibration(1.0, 0.05),
-            axisY = AxisCalibration(1.0, 0.05)
+            sensitivityX = 1.0f,
+            sensitivityY = 1.0f
         )
 
         val engine = BSSEngine(config)
