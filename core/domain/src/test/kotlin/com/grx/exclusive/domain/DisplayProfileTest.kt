@@ -1,5 +1,7 @@
 package com.grx.exclusive.domain
 
+import kotlin.test.assertIs
+
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -34,7 +36,7 @@ class DisplayProfileTest {
         val profile = DisplayProfile(319, 720)
         val result = profile.validate()
         assertIs<ValidationResult.Invalid>(result)
-        assertTrue(result.reason.contains("Largura e altura devem estar entre 320"))
+        assertTrue(result.toString().contains("Largura e altura devem estar entre 320"))
     }
 
     @Test
@@ -63,7 +65,7 @@ class DisplayProfileTest {
         val profile = DisplayProfile(1280, 720, 79)
         val result = profile.validate()
         assertIs<ValidationResult.Invalid>(result)
-        assertTrue(result.reason.contains("DPI deve estar entre 80"))
+        assertTrue(result.toString().contains("DPI deve estar entre 80"))
     }
 
     @Test
