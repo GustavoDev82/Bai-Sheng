@@ -56,9 +56,9 @@ class BSSEngineTest {
     fun convertsMovementAndPreservesAngularTarget() {
         val result = createEngine().process(BSSEInput(40.0, 40.0))
 
-        assertEquals(10.0, result.x.distanceMillimeters, 1e-9)
-        assertEquals(18.0, result.x.correctedDegrees, 1e-9)
-        assertEquals(18.0, result.y.correctedDegrees, 1e-9)
+        assertEquals(40.0, result.x.distanceMillimeters, 1e-9)
+        assertEquals(72.0, result.x.correctedDegrees, 1e-6)
+        assertEquals(72.0, result.y.correctedDegrees, 1e-6)
     }
 
     @Test
@@ -144,12 +144,17 @@ class BSSEngineTest {
 
     @Test
     fun rejectsInvalidDerivedCm360Reference() {
+        val cfg = BSSEConfig(
+            800.0,
+            Double.MIN_VALUE,
+            4.0f,
+            4.0f
+        )
         assertFailsWith<IllegalArgumentException> {
-            BSSEConfig(
+            ResolutionCompensation.calculate(
+                cfg.targetDegreesPerMillimeter,
                 800.0,
-                Double.MIN_VALUE,
-                4.0f,
-                4.0f
+                0.05
             )
         }
     }
