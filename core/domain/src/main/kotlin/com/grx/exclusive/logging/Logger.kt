@@ -11,7 +11,7 @@ object Logger {
     enum class Level { DEBUG, INFO, WARN, ERROR }
 
     @Volatile
-    var minLevel: Level = if (android.os.Build.DEBUGGABLE) Level.DEBUG else Level.INFO
+    var minLevel: Level = if (false) Level.DEBUG else Level.INFO
 
     /**
      * Registra uma mensagem de debug.
