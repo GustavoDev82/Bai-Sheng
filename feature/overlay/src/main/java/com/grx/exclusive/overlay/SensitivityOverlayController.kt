@@ -70,7 +70,7 @@ class SensitivityOverlayController(
         sensitivityX = sensitivityX,
         sensitivityY = sensitivityY
     )
-    @Volatile private var bsseEngine: BSSEEngine = BSSEEngine(bsseConfig)
+    @Volatile private var bsseEngine: BSSEngine = BSSEngine(bsseConfig)
 
     private var smoothedDx = 0f
     private var smoothedDy = 0f
@@ -608,7 +608,7 @@ class SensitivityOverlayController(
             sensitivityY = sensitivityY
         )
         bsseConfig = updatedConfig
-        bsseEngine = BSSEEngine(updatedConfig)
+        bsseEngine = BSSEngine(updatedConfig)
     }
 
     /**
