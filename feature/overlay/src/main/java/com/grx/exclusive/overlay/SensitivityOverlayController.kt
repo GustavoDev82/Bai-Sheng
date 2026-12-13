@@ -20,7 +20,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import com.grx.exclusive.bsse.BSSEConfig
-import com.grx.exclusive.bsse.BSSEEngine
+import com.grx.exclusive.bsse.BSSEngine
 import com.grx.exclusive.bsse.BSSEInput
 import com.grx.exclusive.bsse.PrecisionAccumulator
 import com.grx.exclusive.shizuku.ShizukuBridge
