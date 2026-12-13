@@ -222,9 +222,8 @@ class SensitivityOverlayController(
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         return flags
-        }
-        return flags
     }
+
 
     /**
      * Ativa o overlay. Retorna true se conseguiu criar a bolha.
