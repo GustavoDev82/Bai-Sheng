@@ -551,6 +551,25 @@ class SensitivityOverlayController(
 
             val areaW = dp(180)
             val areaH = dp(180)
+            val metrics = appContext.resources.displayMetrics
+            val screenW = metrics.widthPixels
+            val screenH = metrics.heightPixels
+            val bp = bubbleParams
+            val targetX = if (bp != null) {
+                if (bp.gravity and Gravity.END == Gravity.END || bp.gravity and Gravity.RIGHT == Gravity.RIGHT) {
+                    (screenW - bp.x - areaW).coerceIn(0, (screenW - areaW).coerceAtLeast(0))
+                } else {
+                    (bp.x - areaW / 2 + dp(26)).coerceIn(0, (screenW - areaW).coerceAtLeast(0))
+                }
+            } else {
+                (screenW - areaW - dp(12)).coerceAtLeast(0)
+            }
+            val targetY = if (bp != null) {
+                (bp.y + dp(56)).coerceIn(0, (screenH - areaH).coerceAtLeast(0))
+            } else {
+                dp(110).coerceIn(0, (screenH - areaH).coerceAtLeast(0))
+            }
+
             val params = WindowManager.LayoutParams(
                 areaW,
                 areaH,
@@ -559,8 +578,8 @@ class SensitivityOverlayController(
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = dp(140)
-                y = dp(110)
+                x = targetX
+                y = targetY
             }
 
             val areaBox = TextView(appContext).apply {
