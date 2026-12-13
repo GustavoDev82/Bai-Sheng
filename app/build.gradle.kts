@@ -56,6 +56,7 @@ dependencies {
     // JSON serialization (Gson) — transitive via :core:data
     // Explicit for app-level use
     implementation("com.google.code.gson:gson:2.12.1")
+    implementation("com.google.android.material:material:1.12.0")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

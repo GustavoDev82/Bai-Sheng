@@ -9,7 +9,7 @@ import com.google.gson.reflect.TypeToken
  */
 object JsonUtil {
 
-    private val gson = Gson()
+    @PublishedApi internal val gson = Gson()
 
     /**
      * Serializa um objeto para JSON string.
