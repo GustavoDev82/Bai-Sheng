@@ -131,13 +131,13 @@ class SensitivityOverlayController(
     private var panelParams: WindowManager.LayoutParams? = null
     private var touchAreaParams: WindowManager.LayoutParams? = null
 
-    @Volatile var sensitivityX: Float = 1.40f
+    @Volatile var sensitivityX: Float = 0.85f
         private set
-    @Volatile var sensitivityY: Float = 1.70f
+    @Volatile var sensitivityY: Float = 1.15f
         private set
-    @Volatile var antiTremor: Float = 0.25f
+    @Volatile var antiTremor: Float = 0.18f
         private set
-    @Volatile var precision: Float = 1.00f
+    @Volatile var precision: Float = 1.05f
         private set
     @Volatile var touchAreaVisible: Boolean = false
         private set
@@ -185,7 +185,7 @@ class SensitivityOverlayController(
         centerReset: Float
     ): Triple<Float, Float, Float> {
         val speed = kotlin.math.abs(rawDelta)
-        val adaptiveBoost = ((speed - 2f) / 18f).coerceIn(0f, 0.55f)
+        val adaptiveBoost = ((speed - 2f) / 18f).coerceIn(0f, 0.30f)
         val alpha = ((1f - antiTremor * 0.75f) + adaptiveBoost).coerceIn(0.35f, 1.0f)
         val filtered = prevSmoothed + alpha * (rawDelta - prevSmoothed)
 
@@ -552,50 +552,25 @@ class SensitivityOverlayController(
             }
             if (touchAreaView != null || !Settings.canDrawOverlays(appContext)) return@Runnable
 
-            val areaW = dp(180)
-            val areaH = dp(180)
             val metrics = appContext.resources.displayMetrics
             val screenW = metrics.widthPixels
             val screenH = metrics.heightPixels
-            val bp = bubbleParams
-            val targetX = if (bp != null) {
-                if (bp.gravity and Gravity.END == Gravity.END || bp.gravity and Gravity.RIGHT == Gravity.RIGHT) {
-                    (screenW - bp.x - areaW).coerceIn(0, (screenW - areaW).coerceAtLeast(0))
-                } else {
-                    (bp.x - areaW / 2 + dp(26)).coerceIn(0, (screenW - areaW).coerceAtLeast(0))
-                }
-            } else {
-                (screenW - areaW - dp(12)).coerceAtLeast(0)
-            }
-            val targetY = if (bp != null) {
-                (bp.y + dp(56)).coerceIn(0, (screenH - areaH).coerceAtLeast(0))
-            } else {
-                dp(110).coerceIn(0, (screenH - areaH).coerceAtLeast(0))
-            }
 
             val params = WindowManager.LayoutParams(
-                areaW,
-                areaH,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 baseOverlayFlags(touchable = true),
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = targetX
-                y = targetY
+                x = 0
+                y = 0
             }
 
-            val areaBox = TextView(appContext).apply {
-                text = "AREA DE TOQUES"
-                textSize = 10f
-                setTextColor(Color.parseColor("#80C8FF"))
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
-                    setColor(Color.parseColor("#222687FF"))
-                    setStroke(dp(2), Color.parseColor("#63B4FF"))
-                }
+            val areaBox = View(appContext).apply {
+                // Full-screen transparente — captura toque em qualquer lugar (estilo Raikiri)
+                setBackgroundColor(Color.TRANSPARENT)
             }
 
             var lastX = 0f
