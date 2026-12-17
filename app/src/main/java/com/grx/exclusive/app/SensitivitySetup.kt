@@ -31,21 +31,16 @@ object SensitivitySetup {
         synchronized(this) {
             val existing = controller
             if (existing != null) {
-                // Atualiza a configuração existente
-                existing.updateSensitivity(
-                    defaultConfig.sensitivityX,
-                    defaultConfig.sensitivityY
-                )
                 return existing
             }
 
-            controller = SensitivityOverlayController(ctx).also { ctrl ->
-                ctrl.updateSensitivity(
-                    defaultConfig.sensitivityX,
-                    defaultConfig.sensitivityY
-                )
-            }
-            return controller!!
+            val created = SensitivityOverlayController(ctx)
+            created.updateSensitivity(
+                defaultConfig.sensitivityX,
+                defaultConfig.sensitivityY
+            )
+            controller = created
+            return created
         }
     }
 

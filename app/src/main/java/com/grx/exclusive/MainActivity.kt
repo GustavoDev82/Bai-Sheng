@@ -7,10 +7,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.grx.exclusive.app.SensitivitySetup
-import com.grx.exclusive.bsse.BSSEConfig
 import com.grx.exclusive.data.ProfileRepository
 import com.grx.exclusive.domain.DisplayProfile
 import com.grx.exclusive.domain.DevicePresetCatalog
@@ -18,12 +18,15 @@ import com.grx.exclusive.domain.LowResolutionCatalog
 import com.grx.exclusive.overlay.ResolutionOverlayService
 import com.grx.exclusive.shizuku.DisplayController
 import com.grx.exclusive.shizuku.ShizukuBridge
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
     private lateinit var repository: ProfileRepository
     private lateinit var controller: DisplayController
+    private val bridgeExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     // Listener para atualizar status na UI via JS
     private val permissionListener =
@@ -59,9 +62,18 @@ class MainActivity : Activity() {
             setBackgroundColor(android.graphics.Color.rgb(7, 12, 22))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.allowFileAccess = true
+            settings.allowFileAccess = false
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val url = request?.url ?: return false
+                    return url.scheme != "file" || !url.path.isNullOrBlank() &&
+                        !url.path!!.startsWith("/android_asset/")
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     view?.evaluateJavascript(
                         "window.refreshNativeState && window.refreshNativeState()",
@@ -94,6 +106,29 @@ class MainActivity : Activity() {
     }
 
     /**
+     * Executa uma operação da ponte fora da thread do WebView e entrega o
+     * resultado ao JavaScript via window.onNativeResult(mensagem).
+     */
+    private fun runBridgeAsync(operation: () -> String) {
+        bridgeExecutor.execute {
+            val result = try {
+                operation()
+            } catch (error: Exception) {
+                "Erro: ${error.message ?: error.javaClass.simpleName}"
+            }
+            if (::webView.isInitialized) {
+                val escaped = org.json.JSONObject.quote(result)
+                webView.post {
+                    webView.evaluateJavascript(
+                        "window.onNativeResult && window.onNativeResult($escaped)",
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    /**
      * Ponte entre JavaScript (WebView) e Kotlin (Android).
      * Cada método anotado com @JavascriptInterface é exposto ao JS como BaiSheng.<método>.
      */
@@ -110,35 +145,43 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun captureOriginal(): String = controller.captureOriginal().message
+        fun captureOriginal() {
+            runBridgeAsync { controller.captureOriginal().message }
+        }
 
         @JavascriptInterface
-        fun applyResolution(width: Int, height: Int, dpi: Int, fit: Boolean): String {
-            val profile = DisplayProfile(width, height, dpi.takeIf { it > 0 })
-            val validation = profile.validate()
-            return when (validation) {
-                is com.grx.exclusive.domain.ValidationResult.Invalid -> validation.reason
-                com.grx.exclusive.domain.ValidationResult.Valid ->
-                    controller.apply(profile, fit).message
+        fun applyResolution(width: Int, height: Int, dpi: Int, fit: Boolean) {
+            runBridgeAsync {
+                val profile = DisplayProfile(width, height, dpi.takeIf { it > 0 })
+                val validation = profile.validate()
+                when (validation) {
+                    is com.grx.exclusive.domain.ValidationResult.Invalid -> validation.reason
+                    com.grx.exclusive.domain.ValidationResult.Valid ->
+                        controller.apply(profile, fit).message
+                }
             }
         }
 
         @JavascriptInterface
-        fun restoreOriginal(): String = controller.restoreOriginal().message
+        fun restoreOriginal() {
+            runBridgeAsync { controller.restoreOriginal().message }
+        }
 
         @JavascriptInterface
-        fun saveBubbleProfile(isLow: Boolean, width: Int, height: Int, dpi: Int): String {
-            val profile = DisplayProfile(width, height, dpi.takeIf { it > 0 })
-            val validation = profile.validate()
-            if (validation is com.grx.exclusive.domain.ValidationResult.Invalid) {
-                return validation.reason
+        fun saveBubbleProfile(isLow: Boolean, width: Int, height: Int, dpi: Int) {
+            runBridgeAsync {
+                val profile = DisplayProfile(width, height, dpi.takeIf { it > 0 })
+                val validation = profile.validate()
+                if (validation is com.grx.exclusive.domain.ValidationResult.Invalid) {
+                    return@runBridgeAsync validation.reason
+                }
+                if (isLow) {
+                    repository.saveLowProfile(profile)
+                } else {
+                    repository.saveHighProfile(profile)
+                }
+                "Perfil ${if (isLow) "LOW" else "HIGH"} salvo: ${width}×${height}."
             }
-            if (isLow) {
-                repository.saveLowProfile(profile)
-            } else {
-                repository.saveHighProfile(profile)
-            }
-            return "Perfil ${if (isLow) "LOW" else "HIGH"} salvo: ${width}×${height}."
         }
 
         @JavascriptInterface
@@ -214,18 +257,6 @@ class MainActivity : Activity() {
         fun setSensitivity(x: Float, y: Float) {
             val ctrl = SensitivitySetup.getOrCreate(this@MainActivity)
             ctrl.updateSensitivity(x, y)
-        }
-
-        @JavascriptInterface fun setSensitivityTuning(antiTremor: Float, precision: Float) {
-            SensitivitySetup.getOrCreate(this@MainActivity).updateTuning(antiTremor, precision)
-        }
-
-        @JavascriptInterface fun setTouchAreaVisible(visible: Boolean) {
-            SensitivitySetup.getOrCreate(this@MainActivity).setTouchAreaVisible(visible)
-        }
-
-        @JavascriptInterface fun setTouchInjectionEnabled(enabled: Boolean) {
-            SensitivitySetup.getOrCreate(this@MainActivity).injectionEnabled = enabled
         }
 
         @JavascriptInterface
@@ -308,6 +339,7 @@ class MainActivity : Activity() {
         rikka.shizuku.Shizuku.removeRequestPermissionResultListener(permissionListener)
         ShizukuBridge.removeListener(shizukuListener)
         SensitivitySetup.destroy()
+        bridgeExecutor.shutdownNow()
         if (::webView.isInitialized) {
             webView.destroy()
         }

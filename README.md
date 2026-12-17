@@ -19,8 +19,8 @@ Aplicativo Android dedicado exclusivamente à alteração e restauração da res
 O projeto usa Gradle 8.9, Android Gradle Plugin 8.7.3, Kotlin 2.0.21 e JDK 17.
 
 ```bash
-gradle --no-daemon :core:domain:test
-gradle --no-daemon :app:copyDebugApk
+./gradlew --no-daemon :core:domain:test :feature:bsse:test :core:data:test :feature:overlay:test
+./gradlew --no-daemon :app:copyDebugApk
 ```
 
 APK de saída: `app/build/outputs/apk/debug/Bai-Sheng.apk`.

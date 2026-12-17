@@ -5,73 +5,17 @@ import com.grx.exclusive.domain.DisplaySnapshot
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 
 /**
- * Testes unitários para [ProfileRepository] usando um FileProvider
- * simulado via System property.
+ * Testes unitários para [ProfileRepository] usando [MemorySharedPreferences].
  */
 class ProfileRepositoryTest {
 
-    /** Cria um diretório temporário para as SharedPreferences. */
-    private fun createTempDir(): File {
-        val dir = File(System.getProperty("java.io.tmpdir"), "bai_sheng_test_${System.currentTimeMillis()}")
-        if (!dir.exists()) dir.mkdirs()
-        return dir
-    }
-
-    /** AndroidContext fake mínimo — apenas getSharedPreferences funciona. */
-    private class FakeContext(private val baseDir: File) : android.content.Context() {
-        override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences {
-            val prefsFile = File(baseDir, "$name.xml")
-            // Usamos SharedPreferences padrão do Android via MemorySharedPreferences
-            return MemorySharedPreferences(prefsFile)
-        }
-
-        override fun getApplicationContext(): android.content.Context = this
-        override fun getFilesDir(): File = baseDir
-        override fun getCacheDir(): File = File(baseDir, "cache")
-        override fun getDatabasePath(name: String?): File = File(baseDir, "databases/$name")
-        override fun openFileOutput(name: String?, mode: Int): java.io.FileOutputStream =
-            java.io.FileOutputStream(File(baseDir, name))
-        override fun getResources(): android.content.res.Resources? = null
-        override fun getPackageManager(): android.content.pm.PackageManager? = null
-        override fun getContentResolver(): android.content.ContentResolver? = null
-        override fun getMainLooper(): android.os.Looper? = null
-        override fun getSystemService(name: String)? = null
-        override fun checkPermission(permissionName: String?, processId: Int, ownerUid: Int): Int = 0
-        override fun checkCallingPermission(permission: String?): Int = 0
-        override fun enforcePermission(holder: android.content.IContentProvider?, callerUid: Int, callerPid: Int, message: String?) {}
-        override fun revokeUriPermission(uri: android.net.Uri?, mode: Int) {}
-        override fun revokeUriPermission(user: android.content.UserHandle?, uri: android.net.Uri?, mode: Int) {}
-        override fun grantUriPermission(toWho: String?, uri: android.net.Uri?, mode: Int) {}
-        override fun grantUriPermission(toWho: android.content.ComponentName?, uri: android.net.Uri?, mode: Int) {}
-        override fun obtainStyledAttributes(attrs: IntArray?, resId: Int, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray? = null
-        override fun obtainStyledAttributes(attrs: IntArray?): android.content.res.TypedArray? = null
-        override fun obtainStyledAttributes(attribs: android.util.AttributeSet?, attrs: IntArray?, defStyleAttr: Int, defStyleRes: Int): android.content.res.TypedArray? = null
-        override fun getVersion(): Int = 0
-        override fun toString(): String = "FakeContext"
-        override fun getNoBackupFilesDir(): File = baseDir
-        override fun getExternalFilesDirs(type: String?): MutableList<File> = mutableListOf()
-        override fun getObbDir(): File = baseDir
-        override fun getObbDirs(): MutableList<File> = mutableListOf()
-        override fun getExternalCacheDirs(): Array<File> = arrayOf()
-        override fun getExternalFilesDirs(type: String?): Array<File> = arrayOf()
-        override fun getCodeCacheDir(): File = baseDir
-        override fun getNoBackupFilesDir(): File = baseDir
-        override fun startForegroundService(intent: android.content.Intent?): ComponentName? = null
-        override fun bindService(service: android.content.Intent?, connection: android.content.ServiceConnection?, flags: Int): Boolean = false
-        override fun unbindService(connection: android.content.ServiceConnection?) {}
-        override fun createPackageContext(packageName: String?, flags: Int): android.content.Context? = null
-    }
-
     private lateinit var repo: ProfileRepository
-    private lateinit var tempDir: File
 
     @Before
     fun setUp() {
-        tempDir = createTempDir()
-        repo = ProfileRepository(FakeContext(tempDir))
+        repo = ProfileRepository(MemorySharedPreferences())
     }
 
     @Test

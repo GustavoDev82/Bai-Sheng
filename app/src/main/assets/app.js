@@ -1,4 +1,4 @@
-const presets=[{name:'HD',w:1280,h:720,desc:'Padrão compacto'},{name:'HD+',w:1366,h:768,desc:'Baixa resolução ampla'},{name:'Compact',w:960,h:600,desc:'Perfil compacto 16:10'},{name:'Balanced',w:1024,h:576,desc:'Proporção 16:9'},{name:'Wide',w:1152,h:648,desc:'Formato amplo'},{name:'Wide HD',w:1440,h:810,desc:'HD amplo'}];
+let presets=[{name:'HD',w:1280,h:720,desc:'Padrão compacto'},{name:'HD+',w:1366,h:768,desc:'Baixa resolução ampla'},{name:'Compact',w:960,h:600,desc:'Perfil compacto 16:10'},{name:'Balanced',w:1024,h:576,desc:'Proporção 16:9'},{name:'Wide',w:1152,h:648,desc:'Formato amplo'},{name:'Wide HD',w:1440,h:810,desc:'HD amplo'}];
 let selected={name:'HD',w:1280,h:720,dpi:0};
 const $=id=>document.getElementById(id);
 
@@ -77,6 +77,16 @@ function filterPresets(filter,button){
 
 function getDevices(){try{return JSON.parse(BaiSheng.getDevicesJson())}catch(e){return []}}
 
+/** Carrega os presets do catálogo nativo (LowResolutionCatalog), com fallback local. */
+function loadNativePresets(){
+    try{
+        const list=JSON.parse(BaiSheng.getLowPresetsJson());
+        if(Array.isArray(list)&&list.length){
+            presets=list.map(p=>({name:p.name,w:p.width,h:p.height,desc:'Perfil do catálogo'}));
+        }
+    }catch(e){/* mantém lista local */}
+}
+
 function renderDevices(){
     const q=($('deviceSearch')?.value||'').toLowerCase();
     const items=getDevices().filter(d=>(d.brand+' '+d.model).toLowerCase().includes(q));
@@ -130,14 +140,15 @@ function selectedFit(){
 
 function applyNative(w,h,dpi,fit){
     try{
-        const result=BaiSheng.applyResolution(w,h,dpi,fit);
-        toast(result);
-        return result;
+        BaiSheng.applyResolution(w,h,dpi,fit);
+        toast('Aplicando resolução…');
     }catch(e){
         toast('Falha ao chamar o serviço Android.');
-        return '';
     }
 }
+
+/** Recebe resultados assíncronos das operações nativas. */
+window.onNativeResult=function(message){ toast(message); };
 
 function applySelected(){applyNative(selected.w,selected.h,selected.dpi,true)}
 
@@ -153,11 +164,17 @@ function applyStudio(){
 }
 
 function restoreOriginal(){
-    try{toast(BaiSheng.restoreOriginal())}catch(e){toast('Não foi possível restaurar. Verifique o Shizuku.')}
+    try{
+        BaiSheng.restoreOriginal();
+        toast('Restaurando configuração original…');
+    }catch(e){toast('Não foi possível restaurar. Verifique o Shizuku.')}
 }
 
 function captureOriginal(){
-    try{toast(BaiSheng.captureOriginal())}catch(e){toast('Falha ao salvar configuração original.')}
+    try{
+        BaiSheng.captureOriginal();
+        toast('Capturando configuração original…');
+    }catch(e){toast('Falha ao salvar configuração original.')}
 }
 
 function saveBubbleProfile(isLow){
@@ -168,7 +185,10 @@ function saveBubbleProfile(isLow){
         toast('Informe largura e altura válidas.');
         return;
     }
-    try{toast(BaiSheng.saveBubbleProfile(isLow,w,h,dpi))}catch(e){toast('Não foi possível salvar o perfil.')}
+    try{
+        BaiSheng.saveBubbleProfile(isLow,w,h,dpi);
+        toast('Salvando perfil…');
+    }catch(e){toast('Não foi possível salvar o perfil.')}
 }
 
 function requestShizuku(){
@@ -275,6 +295,7 @@ function toggleSensitivityOverlay(enabled) {
 // ─── Inicialização ─────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', function(){
+    loadNativePresets();
     renderQuick();
     renderPresets();
     renderDevices();
