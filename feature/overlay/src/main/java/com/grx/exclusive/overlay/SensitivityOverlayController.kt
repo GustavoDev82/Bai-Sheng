@@ -23,9 +23,9 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import com.grx.exclusive.bsse.BSSEConfig
 import com.grx.exclusive.bsse.BSSEngine
-import com.grx.exclusive.bsse.BSSEInput
 import com.grx.exclusive.bsse.PrecisionAccumulator
 import com.grx.exclusive.shizuku.ShizukuBridge
 import java.util.concurrent.Executors
@@ -131,6 +131,9 @@ class SensitivityOverlayController(
     private var panelParams: WindowManager.LayoutParams? = null
     private var touchAreaParams: WindowManager.LayoutParams? = null
 
+    private var touchAreaSwitch: Switch? = null
+    private val injectionBreaker = InjectionFailureBreaker()
+
     @Volatile var sensitivityX: Float = 0.85f
         private set
     @Volatile var sensitivityY: Float = 1.15f
@@ -142,6 +145,10 @@ class SensitivityOverlayController(
     @Volatile var touchAreaVisible: Boolean = false
         private set
     @Volatile var injectionEnabled: Boolean = true
+    @Volatile var aimModeEnabled: Boolean = false
+
+    private val aimMapper = AimMapper()
+    @Volatile private var aimProfile: AimProfile = AimProfile()
 
     @Volatile private var bsseConfig: BSSEConfig = BSSEConfig.default().copy(
         sensitivityX = sensitivityX,
@@ -153,6 +160,8 @@ class SensitivityOverlayController(
     private var smoothedDy = 0f
     private var mappedX = 0f
     private var mappedY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
     private var activeDownTime = 0L
     private var isInjectingStroke = false
 
@@ -349,51 +358,6 @@ class SensitivityOverlayController(
     }
 
     /**
-     * Processa o delta de toque atraves do motor BSSE e injeta no sistema.
-     */
-    private fun injectCompensatedTouch(
-        deltaX: Float,
-        deltaY: Float,
-        downTime: Long,
-        eventTime: Long
-    ) {
-        if (!injectionEnabled) return
-        val injector = ShizukuBridge.getInputInjector() ?: return
-
-        val bsseInput = BSSEInput(
-            deltaInputUnitsX = deltaX.toDouble(),
-            deltaInputUnitsY = deltaY.toDouble()
-        )
-        val output = bsseEngine.process(bsseInput)
-
-        try {
-            injector.injectTouch(
-                MotionEvent.ACTION_DOWN,
-                output.x.distanceMillimeters.toFloat(),
-                output.y.distanceMillimeters.toFloat(),
-                downTime,
-                eventTime
-            )
-            injector.injectTouch(
-                MotionEvent.ACTION_MOVE,
-                output.x.distanceMillimeters.toFloat(),
-                output.y.distanceMillimeters.toFloat(),
-                downTime,
-                eventTime
-            )
-            injector.injectTouch(
-                MotionEvent.ACTION_UP,
-                output.x.distanceMillimeters.toFloat(),
-                output.y.distanceMillimeters.toFloat(),
-                downTime,
-                eventTime
-            )
-        } catch (_: Exception) {
-            // Falha na injecao ignorada para nao travar o touch
-        }
-    }
-
-    /**
      * Desativa o overlay e remove bolha, painel e area de toques.
      */
     fun disable() {
@@ -505,6 +469,7 @@ class SensitivityOverlayController(
                     setTouchAreaVisible(checked)
                 }
             }
+            touchAreaSwitch = areaSwitch
             root.addView(areaSwitch)
 
             val injectSwitch = Switch(appContext).apply {
@@ -517,6 +482,40 @@ class SensitivityOverlayController(
                 }
             }
             root.addView(injectSwitch)
+
+            val aimSwitch = Switch(appContext).apply {
+                text = "Modo mira (emulador)"
+                isChecked = aimModeEnabled
+                setTextColor(Color.parseColor("#DCEAFF"))
+                setPadding(0, dp(4), 0, dp(6))
+                setOnCheckedChangeListener { _, checked ->
+                    aimModeEnabled = checked
+                    aimMapper.reset()
+                }
+            }
+            root.addView(aimSwitch)
+
+            val aimSpeedLabel = TextView(appContext).apply {
+                text = "Mira: ${aimProfile.fingerPxPer360.toInt()} px/360°"
+                textSize = 10f
+                setTextColor(Color.parseColor("#8FB7DE"))
+                setPadding(0, dp(2), 0, dp(2))
+            }
+            val aimSpeed = SeekBar(appContext).apply {
+                min = 60
+                max = 800
+                progress = aimProfile.fingerPxPer360.toInt()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                        aimProfile = aimProfile.copy(fingerPxPer360 = value.toFloat())
+                        aimSpeedLabel.text = "Mira: $value px/360°"
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            root.addView(aimSpeedLabel)
+            root.addView(aimSpeed)
 
             val closeBtn = Button(appContext).apply {
                 text = "Fechar painel"
@@ -544,12 +543,32 @@ class SensitivityOverlayController(
 
     @SuppressLint("ClickableViewAccessibility")
     fun setTouchAreaVisible(visible: Boolean) {
-        touchAreaVisible = visible
-        val runOnUi = Runnable {
-            if (!visible) {
-                removeTouchArea()
-                return@Runnable
+        if (!visible) {
+            val hide = Runnable {
+                deactivateTouchArea()
             }
+            if (Looper.myLooper() == Looper.getMainLooper()) hide.run() else mainHandler.post(hide)
+            return
+        }
+
+        // Precondição: sem injetor ativo, a área em tela cheia consumiria
+        // todos os toques sem reinjetá-los — travando o aparelho.
+        if (!ShizukuBridge.isConnected()) {
+            ShizukuBridge.bindInputInjector()
+        }
+        if (ShizukuBridge.getInputInjector() == null) {
+            touchAreaVisible = false
+            syncTouchAreaSwitch()
+            Toast.makeText(
+                appContext,
+                "Conecte o Shizuku antes de ativar a área de toques.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        injectionBreaker.reset()
+
+        val runOnUi = Runnable {
             if (touchAreaView != null || !Settings.canDrawOverlays(appContext)) return@Runnable
 
             val metrics = appContext.resources.displayMetrics
@@ -573,9 +592,6 @@ class SensitivityOverlayController(
                 setBackgroundColor(Color.TRANSPARENT)
             }
 
-            var lastX = 0f
-            var lastY = 0f
-
             areaBox.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -584,53 +600,27 @@ class SensitivityOverlayController(
                         mappedX = event.rawX
                         mappedY = event.rawY
                         resetPcGesture()
+                        aimMapper.reset()
                         activeDownTime = System.currentTimeMillis()
                         isInjectingStroke = true
                         dispatchTouch(MotionEvent.ACTION_DOWN, mappedX, mappedY, activeDownTime)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val rawDx = event.rawX - lastX
-                        val rawDy = event.rawY - lastY
-                        val (snappedDx, snappedDy) = applyDirectionalSnap(rawDx, rawDy, coneDegrees = 20.0f, crossAttenuation = 0.20f)
-                        val nowNs = System.nanoTime()
-                        val filteredDx = oneEuroX.filter(snappedDx.toDouble(), nowNs).toFloat()
-                        val filteredDy = oneEuroY.filter(snappedDy.toDouble(), nowNs).toFloat()
-                        lastX = event.rawX
-                        lastY = event.rawY
-
-                        val metrics = appContext.resources.displayMetrics
-                        val maxW = metrics.widthPixels.toFloat()
-                        val maxH = metrics.heightPixels.toFloat()
-
-                        val (nextSmoothedX, _, nextX) = applyPcAxisStep(
-                            rawDelta = filteredDx,
-                            prevSmoothed = smoothedDx,
-                            gain = sensitivityX,
-                            accumulator = accumulatorX,
-                            coord = mappedX,
-                            minBound = 0f,
-                            maxBound = maxW,
-                            centerReset = maxW * 0.5f
-                        )
-                        val (nextSmoothedY, _, nextY) = applyPcAxisStep(
-                            rawDelta = filteredDy,
-                            prevSmoothed = smoothedDy,
-                            gain = sensitivityY,
-                            accumulator = accumulatorY,
-                            coord = mappedY,
-                            minBound = 0f,
-                            maxBound = maxH,
-                            centerReset = maxH * 0.5f
-                        )
-
-                        smoothedDx = nextSmoothedX
-                        smoothedDy = nextSmoothedY
-                        mappedX = nextX
-                        mappedY = nextY
-
-                        if (isInjectingStroke) {
-                            dispatchTouch(MotionEvent.ACTION_MOVE, mappedX, mappedY, activeDownTime)
+                        if (aimModeEnabled) {
+                            // Modo mira: processa também as amostras históricas
+                            // do MotionEvent, elevando a taxa de amostragem.
+                            val history = event.historySize
+                            for (i in 0 until history) {
+                                processAimSample(
+                                    event.getHistoricalX(i),
+                                    event.getHistoricalY(i),
+                                    event.getHistoricalEventTime(i)
+                                )
+                            }
+                            processAimSample(event.x, event.y, event.eventTime)
+                        } else {
+                            processPanSample(event)
                         }
                         true
                     }
@@ -646,6 +636,7 @@ class SensitivityOverlayController(
                             isInjectingStroke = false
                         }
                         resetPcGesture()
+                        aimMapper.reset()
                         true
                     }
                     else -> false
@@ -656,23 +647,223 @@ class SensitivityOverlayController(
                 windowManager.addView(areaBox, params)
                 touchAreaView = areaBox
                 touchAreaParams = params
+                touchAreaVisible = true
+                raiseSystemChrome()
             } catch (_: Exception) {
                 touchAreaView = null
                 touchAreaParams = null
+                touchAreaVisible = false
             }
         }
 
         if (Looper.myLooper() == Looper.getMainLooper()) runOnUi.run() else mainHandler.post(runOnUi)
     }
 
-    private fun dispatchTouch(action: Int, x: Float, y: Float, downTime: Long) {
+    /**
+     * Caminho do modo mira: delta do dedo → AimMapper (axis-lock + px/360°)
+     * → filtro One Euro → acumulador de precisão → injeção sincronizada.
+     */
+    private fun processAimSample(x: Float, y: Float, eventTimeMs: Long) {
+        val dx = x - lastX
+        val dy = y - lastY
+        lastX = x
+        lastY = y
+
+        val (aimDx, aimDy) = aimMapper.map(dx, dy)
+        if (aimDx == 0f && aimDy == 0f) return
+
+        val nowNs = System.nanoTime()
+        val filteredDx = oneEuroX.filter(aimDx.toDouble(), nowNs).toFloat()
+        val filteredDy = oneEuroY.filter(aimDy.toDouble(), nowNs).toFloat()
+
+        val metrics = appContext.resources.displayMetrics
+        val maxW = metrics.widthPixels.toFloat()
+        val maxH = metrics.heightPixels.toFloat()
+
+        val (nextSmoothedX, _, nextX) = applyPcAxisStep(
+            rawDelta = filteredDx,
+            prevSmoothed = smoothedDx,
+            gain = sensitivityX,
+            accumulator = accumulatorX,
+            coord = mappedX,
+            minBound = 0f,
+            maxBound = maxW,
+            centerReset = maxW * 0.5f
+        )
+        val (nextSmoothedY, _, nextY) = applyPcAxisStep(
+            rawDelta = filteredDy,
+            prevSmoothed = smoothedDy,
+            gain = sensitivityY,
+            accumulator = accumulatorY,
+            coord = mappedY,
+            minBound = 0f,
+            maxBound = maxH,
+            centerReset = maxH * 0.5f
+        )
+
+        smoothedDx = nextSmoothedX
+        smoothedDy = nextSmoothedY
+        mappedX = nextX
+        mappedY = nextY
+
+        if (isInjectingStroke) {
+            dispatchTouch(
+                MotionEvent.ACTION_MOVE,
+                mappedX,
+                mappedY,
+                activeDownTime,
+                eventTime = eventTimeMs,
+                waitForResult = true
+            )
+        }
+    }
+
+    /** Caminho original (pan/arraste), sem modo mira: amostra mais recente apenas. */
+    private fun processPanSample(event: MotionEvent) {
+        val rawDx = event.rawX - lastX
+        val rawDy = event.rawY - lastY
+        val (snappedDx, snappedDy) = applyDirectionalSnap(rawDx, rawDy, coneDegrees = 20.0f, crossAttenuation = 0.20f)
+        val nowNs = System.nanoTime()
+        val filteredDx = oneEuroX.filter(snappedDx.toDouble(), nowNs).toFloat()
+        val filteredDy = oneEuroY.filter(snappedDy.toDouble(), nowNs).toFloat()
+        lastX = event.rawX
+        lastY = event.rawY
+
+        val metrics = appContext.resources.displayMetrics
+        val maxW = metrics.widthPixels.toFloat()
+        val maxH = metrics.heightPixels.toFloat()
+
+        val (nextSmoothedX, _, nextX) = applyPcAxisStep(
+            rawDelta = filteredDx,
+            prevSmoothed = smoothedDx,
+            gain = sensitivityX,
+            accumulator = accumulatorX,
+            coord = mappedX,
+            minBound = 0f,
+            maxBound = maxW,
+            centerReset = maxW * 0.5f
+        )
+        val (nextSmoothedY, _, nextY) = applyPcAxisStep(
+            rawDelta = filteredDy,
+            prevSmoothed = smoothedDy,
+            gain = sensitivityY,
+            accumulator = accumulatorY,
+            coord = mappedY,
+            minBound = 0f,
+            maxBound = maxH,
+            centerReset = maxH * 0.5f
+        )
+
+        smoothedDx = nextSmoothedX
+        smoothedDy = nextSmoothedY
+        mappedX = nextX
+        mappedY = nextY
+
+        if (isInjectingStroke) {
+            dispatchTouch(MotionEvent.ACTION_MOVE, mappedX, mappedY, activeDownTime)
+        }
+    }
+
+    /**
+     * Reinsere bolha e painel acima da área de toques. O WindowManager empilha
+     * overlays do mesmo tipo pela ordem de inserção; sem isso, a área em tela
+     * cheia cobriria a bolha e o painel, retirando a única rota de escape.
+     */
+    private fun raiseSystemChrome() {
+        bubbleParams?.let { params ->
+            bubbleView?.let { view ->
+                try {
+                    windowManager.removeView(view)
+                    windowManager.addView(view, params)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        panelParams?.let { params ->
+            panelView?.let { view ->
+                try {
+                    windowManager.removeView(view)
+                    windowManager.addView(view, params)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /** Reatribui o listener preservando o estado atual do switch do painel. */
+    private fun syncTouchAreaSwitch() {
+        touchAreaSwitch?.let { sw ->
+            val checked = touchAreaVisible
+            if (sw.isChecked != checked) {
+                sw.setOnCheckedChangeListener(null)
+                sw.isChecked = checked
+                sw.setOnCheckedChangeListener { _, value ->
+                    setTouchAreaVisible(value)
+                }
+            }
+        }
+    }
+
+    private fun dispatchTouch(
+        action: Int,
+        x: Float,
+        y: Float,
+        downTime: Long,
+        eventTime: Long = System.currentTimeMillis(),
+        waitForResult: Boolean = false
+    ) {
         if (!injectionEnabled) return
-        val injector = ShizukuBridge.getInputInjector() ?: return
-        val now = System.currentTimeMillis()
+        val injector = ShizukuBridge.getInputInjector()
+        if (injector == null) {
+            handleInjectionFailure()
+            return
+        }
         touchExecutor.execute {
             try {
-                injector.injectTouch(action, x, y, downTime, now)
+                if (waitForResult) {
+                    injector.injectTouchSync(action, x, y, downTime, eventTime)
+                } else {
+                    injector.injectTouch(action, x, y, downTime, eventTime)
+                }
+                injectionBreaker.recordSuccess()
             } catch (_: Exception) {
+                handleInjectionFailure()
+            }
+        }
+    }
+
+    /**
+     * Falhas de injeção em sequência disparam o circuit breaker: a área de
+     * toques é removida para devolver o toque físico ao usuário antes que
+     * o aparelho fique sem resposta.
+     */
+    private fun handleInjectionFailure() {
+        if (!injectionBreaker.recordFailure()) return
+        injectionBreaker.reset()
+        val escape = Runnable {
+            if (touchAreaView != null) {
+                deactivateTouchArea()
+                Toast.makeText(
+                    appContext,
+                    "Injeção via Shizuku falhou. Área de toques desativada para liberar o toque.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) escape.run() else mainHandler.post(escape)
+    }
+
+    /** Remove a área de toques, sincroniza estado e reflete no switch do painel. */
+    private fun deactivateTouchArea() {
+        removeTouchArea()
+        touchAreaVisible = false
+        touchAreaSwitch?.let { sw ->
+            if (sw.isChecked) {
+                sw.setOnCheckedChangeListener(null)
+                sw.isChecked = false
+                sw.setOnCheckedChangeListener { _, checked ->
+                    setTouchAreaVisible(checked)
+                }
             }
         }
     }
@@ -727,6 +918,7 @@ class SensitivityOverlayController(
         }
         panelView = null
         panelParams = null
+        touchAreaSwitch = null
     }
 
     private fun removeTouchArea() {
