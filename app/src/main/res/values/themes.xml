@@ -10,11 +10,11 @@
 
     <!-- App theme (fallback for older devices) -->
     <style name="BaiSheng.AppTheme" parent="Theme.MaterialComponents.NoActionBar">
-        <item name="colorPrimary">#2687FF</item>
-        <item name="colorPrimaryVariant">#1264DC</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="android:statusBarColor">#070C16</item>
-        <item name="android:navigationBarColor">#070C16</item>
+        <item name="colorPrimary">@color/bs_primary</item>
+        <item name="colorPrimaryVariant">@color/bs_primary_dark</item>
+        <item name="colorOnPrimary">@color/bs_white</item>
+        <item name="android:statusBarColor">@color/splash_background</item>
+        <item name="android:navigationBarColor">@color/splash_background</item>
     </style>
 
 </resources>
