@@ -1,11 +1,18 @@
 package com.grx.exclusive.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.grx.exclusive.domain.DisplayProfile
 import com.grx.exclusive.domain.DisplaySnapshot
 
-class ProfileRepository(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("bai_sheng_profiles", Context.MODE_PRIVATE)
+class ProfileRepository(private val prefs: SharedPreferences) {
+
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences(
+            "bai_sheng_profiles",
+            Context.MODE_PRIVATE
+        )
+    )
 
     fun saveProfiles(low: DisplayProfile, high: DisplayProfile) {
         prefs.edit()

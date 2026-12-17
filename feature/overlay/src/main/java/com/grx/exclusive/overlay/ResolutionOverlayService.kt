@@ -99,7 +99,9 @@ class ResolutionOverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     params.x = initialX - (event.rawX - downX).toInt()
                     params.y = initialY + (event.rawY - downY).toInt()
-                    try { windowManager.updateViewLayout(view, params) } catch (_: Exception) {}
+                    try { windowManager.updateViewLayout(view, params) } catch (error: Exception) {
+                        android.util.Log.w("BaiSheng/Bubble", "Falha ao mover bolha: ${error.message}")
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -114,7 +116,10 @@ class ResolutionOverlayService : Service() {
             }
         }
         bubble = view
-        try { windowManager.addView(view, params) } catch (_: Exception) { bubble = null; stopSelf() }
+        try { windowManager.addView(view, params) } catch (error: Exception) {
+            android.util.Log.w("BaiSheng/Bubble", "Falha ao criar bolha: ${error.message}")
+            bubble = null; stopSelf()
+        }
     }
 
     private fun openMainApp() {
