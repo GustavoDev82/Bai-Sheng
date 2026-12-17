@@ -28,12 +28,30 @@ class InputInjectorService : IInputInjector.Stub() {
     }
 
     override fun injectTouch(action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {
+        injectTouchInternal(action, x, y, downTime, eventTime, waitForResult = false)
+    }
+
+    override fun injectTouchSync(action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {
+        injectTouchInternal(action, x, y, downTime, eventTime, waitForResult = true)
+    }
+
+    private fun injectTouchInternal(
+        action: Int,
+        x: Float,
+        y: Float,
+        downTime: Long,
+        eventTime: Long,
+        waitForResult: Boolean
+    ) {
         val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
         try {
-            // 0 = INJECT_INPUT_EVENT_MODE_ASYNC (não bloqueia a thread)
-            injectInputEventMethod.invoke(inputManager, event, 0)
+            // INJECT_INPUT_EVENT_MODE_ASYNC = 0 (não bloqueia a thread)
+            // INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT = 1 (aguarda o dispatch,
+            // garantindo a ordenação dos eventos durante a mira)
+            val mode = if (waitForResult) 1 else 0
+            injectInputEventMethod.invoke(inputManager, event, mode)
         } finally {
             event.recycle()
         }

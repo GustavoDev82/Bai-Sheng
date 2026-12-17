@@ -145,6 +145,10 @@ class SensitivityOverlayController(
     @Volatile var touchAreaVisible: Boolean = false
         private set
     @Volatile var injectionEnabled: Boolean = true
+    @Volatile var aimModeEnabled: Boolean = false
+
+    private val aimMapper = AimMapper()
+    @Volatile private var aimProfile: AimProfile = AimProfile()
 
     @Volatile private var bsseConfig: BSSEConfig = BSSEConfig.default().copy(
         sensitivityX = sensitivityX,
@@ -156,6 +160,8 @@ class SensitivityOverlayController(
     private var smoothedDy = 0f
     private var mappedX = 0f
     private var mappedY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
     private var activeDownTime = 0L
     private var isInjectingStroke = false
 
@@ -477,6 +483,40 @@ class SensitivityOverlayController(
             }
             root.addView(injectSwitch)
 
+            val aimSwitch = Switch(appContext).apply {
+                text = "Modo mira (emulador)"
+                isChecked = aimModeEnabled
+                setTextColor(Color.parseColor("#DCEAFF"))
+                setPadding(0, dp(4), 0, dp(6))
+                setOnCheckedChangeListener { _, checked ->
+                    aimModeEnabled = checked
+                    aimMapper.reset()
+                }
+            }
+            root.addView(aimSwitch)
+
+            val aimSpeedLabel = TextView(appContext).apply {
+                text = "Mira: ${aimProfile.fingerPxPer360.toInt()} px/360°"
+                textSize = 10f
+                setTextColor(Color.parseColor("#8FB7DE"))
+                setPadding(0, dp(2), 0, dp(2))
+            }
+            val aimSpeed = SeekBar(appContext).apply {
+                min = 60
+                max = 800
+                progress = aimProfile.fingerPxPer360.toInt()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                        aimProfile = aimProfile.copy(fingerPxPer360 = value.toFloat())
+                        aimSpeedLabel.text = "Mira: $value px/360°"
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            root.addView(aimSpeedLabel)
+            root.addView(aimSpeed)
+
             val closeBtn = Button(appContext).apply {
                 text = "Fechar painel"
                 textSize = 11f
@@ -552,9 +592,6 @@ class SensitivityOverlayController(
                 setBackgroundColor(Color.TRANSPARENT)
             }
 
-            var lastX = 0f
-            var lastY = 0f
-
             areaBox.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -563,53 +600,27 @@ class SensitivityOverlayController(
                         mappedX = event.rawX
                         mappedY = event.rawY
                         resetPcGesture()
+                        aimMapper.reset()
                         activeDownTime = System.currentTimeMillis()
                         isInjectingStroke = true
                         dispatchTouch(MotionEvent.ACTION_DOWN, mappedX, mappedY, activeDownTime)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val rawDx = event.rawX - lastX
-                        val rawDy = event.rawY - lastY
-                        val (snappedDx, snappedDy) = applyDirectionalSnap(rawDx, rawDy, coneDegrees = 20.0f, crossAttenuation = 0.20f)
-                        val nowNs = System.nanoTime()
-                        val filteredDx = oneEuroX.filter(snappedDx.toDouble(), nowNs).toFloat()
-                        val filteredDy = oneEuroY.filter(snappedDy.toDouble(), nowNs).toFloat()
-                        lastX = event.rawX
-                        lastY = event.rawY
-
-                        val metrics = appContext.resources.displayMetrics
-                        val maxW = metrics.widthPixels.toFloat()
-                        val maxH = metrics.heightPixels.toFloat()
-
-                        val (nextSmoothedX, _, nextX) = applyPcAxisStep(
-                            rawDelta = filteredDx,
-                            prevSmoothed = smoothedDx,
-                            gain = sensitivityX,
-                            accumulator = accumulatorX,
-                            coord = mappedX,
-                            minBound = 0f,
-                            maxBound = maxW,
-                            centerReset = maxW * 0.5f
-                        )
-                        val (nextSmoothedY, _, nextY) = applyPcAxisStep(
-                            rawDelta = filteredDy,
-                            prevSmoothed = smoothedDy,
-                            gain = sensitivityY,
-                            accumulator = accumulatorY,
-                            coord = mappedY,
-                            minBound = 0f,
-                            maxBound = maxH,
-                            centerReset = maxH * 0.5f
-                        )
-
-                        smoothedDx = nextSmoothedX
-                        smoothedDy = nextSmoothedY
-                        mappedX = nextX
-                        mappedY = nextY
-
-                        if (isInjectingStroke) {
-                            dispatchTouch(MotionEvent.ACTION_MOVE, mappedX, mappedY, activeDownTime)
+                        if (aimModeEnabled) {
+                            // Modo mira: processa também as amostras históricas
+                            // do MotionEvent, elevando a taxa de amostragem.
+                            val history = event.historySize
+                            for (i in 0 until history) {
+                                processAimSample(
+                                    event.getHistoricalX(i),
+                                    event.getHistoricalY(i),
+                                    event.getHistoricalEventTime(i)
+                                )
+                            }
+                            processAimSample(event.x, event.y, event.eventTime)
+                        } else {
+                            processPanSample(event)
                         }
                         true
                     }
@@ -625,6 +636,7 @@ class SensitivityOverlayController(
                             isInjectingStroke = false
                         }
                         resetPcGesture()
+                        aimMapper.reset()
                         true
                     }
                     else -> false
@@ -645,6 +657,111 @@ class SensitivityOverlayController(
         }
 
         if (Looper.myLooper() == Looper.getMainLooper()) runOnUi.run() else mainHandler.post(runOnUi)
+    }
+
+    /**
+     * Caminho do modo mira: delta do dedo → AimMapper (axis-lock + px/360°)
+     * → filtro One Euro → acumulador de precisão → injeção sincronizada.
+     */
+    private fun processAimSample(x: Float, y: Float, eventTimeMs: Long) {
+        val dx = x - lastX
+        val dy = y - lastY
+        lastX = x
+        lastY = y
+
+        val (aimDx, aimDy) = aimMapper.map(dx, dy)
+        if (aimDx == 0f && aimDy == 0f) return
+
+        val nowNs = System.nanoTime()
+        val filteredDx = oneEuroX.filter(aimDx.toDouble(), nowNs).toFloat()
+        val filteredDy = oneEuroY.filter(aimDy.toDouble(), nowNs).toFloat()
+
+        val metrics = appContext.resources.displayMetrics
+        val maxW = metrics.widthPixels.toFloat()
+        val maxH = metrics.heightPixels.toFloat()
+
+        val (nextSmoothedX, _, nextX) = applyPcAxisStep(
+            rawDelta = filteredDx,
+            prevSmoothed = smoothedDx,
+            gain = sensitivityX,
+            accumulator = accumulatorX,
+            coord = mappedX,
+            minBound = 0f,
+            maxBound = maxW,
+            centerReset = maxW * 0.5f
+        )
+        val (nextSmoothedY, _, nextY) = applyPcAxisStep(
+            rawDelta = filteredDy,
+            prevSmoothed = smoothedDy,
+            gain = sensitivityY,
+            accumulator = accumulatorY,
+            coord = mappedY,
+            minBound = 0f,
+            maxBound = maxH,
+            centerReset = maxH * 0.5f
+        )
+
+        smoothedDx = nextSmoothedX
+        smoothedDy = nextSmoothedY
+        mappedX = nextX
+        mappedY = nextY
+
+        if (isInjectingStroke) {
+            dispatchTouch(
+                MotionEvent.ACTION_MOVE,
+                mappedX,
+                mappedY,
+                activeDownTime,
+                eventTime = eventTimeMs,
+                waitForResult = true
+            )
+        }
+    }
+
+    /** Caminho original (pan/arraste), sem modo mira: amostra mais recente apenas. */
+    private fun processPanSample(event: MotionEvent) {
+        val rawDx = event.rawX - lastX
+        val rawDy = event.rawY - lastY
+        val (snappedDx, snappedDy) = applyDirectionalSnap(rawDx, rawDy, coneDegrees = 20.0f, crossAttenuation = 0.20f)
+        val nowNs = System.nanoTime()
+        val filteredDx = oneEuroX.filter(snappedDx.toDouble(), nowNs).toFloat()
+        val filteredDy = oneEuroY.filter(snappedDy.toDouble(), nowNs).toFloat()
+        lastX = event.rawX
+        lastY = event.rawY
+
+        val metrics = appContext.resources.displayMetrics
+        val maxW = metrics.widthPixels.toFloat()
+        val maxH = metrics.heightPixels.toFloat()
+
+        val (nextSmoothedX, _, nextX) = applyPcAxisStep(
+            rawDelta = filteredDx,
+            prevSmoothed = smoothedDx,
+            gain = sensitivityX,
+            accumulator = accumulatorX,
+            coord = mappedX,
+            minBound = 0f,
+            maxBound = maxW,
+            centerReset = maxW * 0.5f
+        )
+        val (nextSmoothedY, _, nextY) = applyPcAxisStep(
+            rawDelta = filteredDy,
+            prevSmoothed = smoothedDy,
+            gain = sensitivityY,
+            accumulator = accumulatorY,
+            coord = mappedY,
+            minBound = 0f,
+            maxBound = maxH,
+            centerReset = maxH * 0.5f
+        )
+
+        smoothedDx = nextSmoothedX
+        smoothedDy = nextSmoothedY
+        mappedX = nextX
+        mappedY = nextY
+
+        if (isInjectingStroke) {
+            dispatchTouch(MotionEvent.ACTION_MOVE, mappedX, mappedY, activeDownTime)
+        }
     }
 
     /**
@@ -687,17 +804,27 @@ class SensitivityOverlayController(
         }
     }
 
-    private fun dispatchTouch(action: Int, x: Float, y: Float, downTime: Long) {
+    private fun dispatchTouch(
+        action: Int,
+        x: Float,
+        y: Float,
+        downTime: Long,
+        eventTime: Long = System.currentTimeMillis(),
+        waitForResult: Boolean = false
+    ) {
         if (!injectionEnabled) return
         val injector = ShizukuBridge.getInputInjector()
         if (injector == null) {
             handleInjectionFailure()
             return
         }
-        val now = System.currentTimeMillis()
         touchExecutor.execute {
             try {
-                injector.injectTouch(action, x, y, downTime, now)
+                if (waitForResult) {
+                    injector.injectTouchSync(action, x, y, downTime, eventTime)
+                } else {
+                    injector.injectTouch(action, x, y, downTime, eventTime)
+                }
                 injectionBreaker.recordSuccess()
             } catch (_: Exception) {
                 handleInjectionFailure()
