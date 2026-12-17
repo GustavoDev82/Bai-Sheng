@@ -23,9 +23,9 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import com.grx.exclusive.bsse.BSSEConfig
 import com.grx.exclusive.bsse.BSSEngine
-import com.grx.exclusive.bsse.BSSEInput
 import com.grx.exclusive.bsse.PrecisionAccumulator
 import com.grx.exclusive.shizuku.ShizukuBridge
 import java.util.concurrent.Executors
@@ -130,6 +130,9 @@ class SensitivityOverlayController(
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var touchAreaParams: WindowManager.LayoutParams? = null
+
+    private var touchAreaSwitch: Switch? = null
+    private val injectionBreaker = InjectionFailureBreaker()
 
     @Volatile var sensitivityX: Float = 0.85f
         private set
@@ -349,51 +352,6 @@ class SensitivityOverlayController(
     }
 
     /**
-     * Processa o delta de toque atraves do motor BSSE e injeta no sistema.
-     */
-    private fun injectCompensatedTouch(
-        deltaX: Float,
-        deltaY: Float,
-        downTime: Long,
-        eventTime: Long
-    ) {
-        if (!injectionEnabled) return
-        val injector = ShizukuBridge.getInputInjector() ?: return
-
-        val bsseInput = BSSEInput(
-            deltaInputUnitsX = deltaX.toDouble(),
-            deltaInputUnitsY = deltaY.toDouble()
-        )
-        val output = bsseEngine.process(bsseInput)
-
-        try {
-            injector.injectTouch(
-                MotionEvent.ACTION_DOWN,
-                output.x.distanceMillimeters.toFloat(),
-                output.y.distanceMillimeters.toFloat(),
-                downTime,
-                eventTime
-            )
-            injector.injectTouch(
-                MotionEvent.ACTION_MOVE,
-                output.x.distanceMillimeters.toFloat(),
-                output.y.distanceMillimeters.toFloat(),
-                downTime,
-                eventTime
-            )
-            injector.injectTouch(
-                MotionEvent.ACTION_UP,
-                output.x.distanceMillimeters.toFloat(),
-                output.y.distanceMillimeters.toFloat(),
-                downTime,
-                eventTime
-            )
-        } catch (_: Exception) {
-            // Falha na injecao ignorada para nao travar o touch
-        }
-    }
-
-    /**
      * Desativa o overlay e remove bolha, painel e area de toques.
      */
     fun disable() {
@@ -505,6 +463,7 @@ class SensitivityOverlayController(
                     setTouchAreaVisible(checked)
                 }
             }
+            touchAreaSwitch = areaSwitch
             root.addView(areaSwitch)
 
             val injectSwitch = Switch(appContext).apply {
@@ -544,12 +503,32 @@ class SensitivityOverlayController(
 
     @SuppressLint("ClickableViewAccessibility")
     fun setTouchAreaVisible(visible: Boolean) {
-        touchAreaVisible = visible
-        val runOnUi = Runnable {
-            if (!visible) {
-                removeTouchArea()
-                return@Runnable
+        if (!visible) {
+            val hide = Runnable {
+                deactivateTouchArea()
             }
+            if (Looper.myLooper() == Looper.getMainLooper()) hide.run() else mainHandler.post(hide)
+            return
+        }
+
+        // Precondição: sem injetor ativo, a área em tela cheia consumiria
+        // todos os toques sem reinjetá-los — travando o aparelho.
+        if (!ShizukuBridge.isConnected()) {
+            ShizukuBridge.bindInputInjector()
+        }
+        if (ShizukuBridge.getInputInjector() == null) {
+            touchAreaVisible = false
+            syncTouchAreaSwitch()
+            Toast.makeText(
+                appContext,
+                "Conecte o Shizuku antes de ativar a área de toques.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        injectionBreaker.reset()
+
+        val runOnUi = Runnable {
             if (touchAreaView != null || !Settings.canDrawOverlays(appContext)) return@Runnable
 
             val metrics = appContext.resources.displayMetrics
@@ -656,23 +635,108 @@ class SensitivityOverlayController(
                 windowManager.addView(areaBox, params)
                 touchAreaView = areaBox
                 touchAreaParams = params
+                touchAreaVisible = true
+                raiseSystemChrome()
             } catch (_: Exception) {
                 touchAreaView = null
                 touchAreaParams = null
+                touchAreaVisible = false
             }
         }
 
         if (Looper.myLooper() == Looper.getMainLooper()) runOnUi.run() else mainHandler.post(runOnUi)
     }
 
+    /**
+     * Reinsere bolha e painel acima da área de toques. O WindowManager empilha
+     * overlays do mesmo tipo pela ordem de inserção; sem isso, a área em tela
+     * cheia cobriria a bolha e o painel, retirando a única rota de escape.
+     */
+    private fun raiseSystemChrome() {
+        bubbleParams?.let { params ->
+            bubbleView?.let { view ->
+                try {
+                    windowManager.removeView(view)
+                    windowManager.addView(view, params)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        panelParams?.let { params ->
+            panelView?.let { view ->
+                try {
+                    windowManager.removeView(view)
+                    windowManager.addView(view, params)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /** Reatribui o listener preservando o estado atual do switch do painel. */
+    private fun syncTouchAreaSwitch() {
+        touchAreaSwitch?.let { sw ->
+            val checked = touchAreaVisible
+            if (sw.isChecked != checked) {
+                sw.setOnCheckedChangeListener(null)
+                sw.isChecked = checked
+                sw.setOnCheckedChangeListener { _, value ->
+                    setTouchAreaVisible(value)
+                }
+            }
+        }
+    }
+
     private fun dispatchTouch(action: Int, x: Float, y: Float, downTime: Long) {
         if (!injectionEnabled) return
-        val injector = ShizukuBridge.getInputInjector() ?: return
+        val injector = ShizukuBridge.getInputInjector()
+        if (injector == null) {
+            handleInjectionFailure()
+            return
+        }
         val now = System.currentTimeMillis()
         touchExecutor.execute {
             try {
                 injector.injectTouch(action, x, y, downTime, now)
+                injectionBreaker.recordSuccess()
             } catch (_: Exception) {
+                handleInjectionFailure()
+            }
+        }
+    }
+
+    /**
+     * Falhas de injeção em sequência disparam o circuit breaker: a área de
+     * toques é removida para devolver o toque físico ao usuário antes que
+     * o aparelho fique sem resposta.
+     */
+    private fun handleInjectionFailure() {
+        if (!injectionBreaker.recordFailure()) return
+        injectionBreaker.reset()
+        val escape = Runnable {
+            if (touchAreaView != null) {
+                deactivateTouchArea()
+                Toast.makeText(
+                    appContext,
+                    "Injeção via Shizuku falhou. Área de toques desativada para liberar o toque.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) escape.run() else mainHandler.post(escape)
+    }
+
+    /** Remove a área de toques, sincroniza estado e reflete no switch do painel. */
+    private fun deactivateTouchArea() {
+        removeTouchArea()
+        touchAreaVisible = false
+        touchAreaSwitch?.let { sw ->
+            if (sw.isChecked) {
+                sw.setOnCheckedChangeListener(null)
+                sw.isChecked = false
+                sw.setOnCheckedChangeListener { _, checked ->
+                    setTouchAreaVisible(checked)
+                }
             }
         }
     }
@@ -727,6 +791,7 @@ class SensitivityOverlayController(
         }
         panelView = null
         panelParams = null
+        touchAreaSwitch = null
     }
 
     private fun removeTouchArea() {
