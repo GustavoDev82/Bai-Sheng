@@ -25,4 +25,6 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:data"))
     implementation(project(":feature:bsse"))
+    testImplementation(kotlin("test"))
+    testImplementation("junit:junit:4.13.2")
 }
